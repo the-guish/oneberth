@@ -37,6 +37,11 @@ A route is a FastAPI route. oneberth gives it two things:
 The resource is a parameter of the route's path, or the resource of the caller's grant.
 A route without a resource serves every resource ([identity.md](identity.md), "Roles").
 
+A route answers with paths of its own addresses, such as `/neorc/runs/7`. It builds no
+address from the `Host` of a request. A component has the same addresses alone, composed
+and forwarded, so a path holds in each. An address that leaves the backend, such as one in
+a message, comes from the backend's `public_url`.
+
 Every route declares a permission. `compose_app` refuses a component that has a route
 without one, and the backend does not start.
 

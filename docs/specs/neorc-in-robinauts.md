@@ -40,10 +40,13 @@ components over that address ([shell.md](shell.md)).
   sets does not come back either.
 - A page that a neorc route serves with security headers of its own keeps them, as in a
   composition.
-- A redirect of the manager to its own address comes back as a path of Robinauts.
+- A redirect of the manager to its own address comes back as a path of Robinauts. The
+  component rewrites nothing else: neorc's routes answer with paths
+  ([composition.md](composition.md), "A component"). A route that answers with the
+  manager's address is fixed in neorc.
 - A path with a `.` or `..` segment is answered 404, however the segment is encoded.
 - neorc's OpenAPI document is the manager's. It asks for no principal, as the document of a
-  composed application does.
+  composed application does. The component reads it once for a version of the manager.
 - The component answers 502 when the manager cannot be reached, and 504 when the manager
   does not answer in time. An answer cut short on its way ends the person's connection.
 - The component reads the version over connections of its own. Long polls, however many,
@@ -59,7 +62,7 @@ components over that address ([shell.md](shell.md)).
 - The manager states the version of its `neorc` component at `/health`
   ([composition.md](composition.md), "Addresses").
 - The forwarding component reads the manager's version there, at its start and at each
-  health check. It answers `/neorc/` with 503 and the two versions while they differ, and
+  health check. Health checks at one time cost the manager one read. It answers `/neorc/` with 503 and the two versions while they differ, and
   while the manager's version cannot be read. The rest of Robinauts keeps working.
 - While it answers 503, a request reads the version again, a few seconds after the last read.
 - The component is failing in Robinauts' `/health` while it answers 503.

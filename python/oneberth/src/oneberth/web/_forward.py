@@ -147,8 +147,10 @@ long as it waits. The component opens as many as the backend is asked for:
 its own listener is what bounds them."""
 
 READER_LIMITS = httpx.Limits(
-    max_connections=4, max_keepalive_connections=1, keepalive_expiry=KEEPALIVE_SECONDS
+    max_connections=2, max_keepalive_connections=1, keepalive_expiry=KEEPALIVE_SECONDS
 )
+"""The connections of the client that reads the version, and of the one that
+reads the document: each has its own."""
 
 
 class _Forwarding:
@@ -174,8 +176,15 @@ class _Forwarding:
         self.client: httpx.AsyncClient | None = None
         """The client that forwards. A long poll holds one of its connections."""
         self.reader: httpx.AsyncClient | None = None
-        """The client that reads the version and the document, with connections
-        of its own: the forwarded requests never keep it waiting."""
+        """The client that reads the version, and nothing else: no other
+        request keeps a read of the version waiting."""
+        self.librarian: httpx.AsyncClient | None = None
+        """The client that reads the other backend's document."""
+        self._document: tuple[str, Response] | None = None
+        """The document read last, and the version it was read for."""
+        self._fetching = asyncio.Lock()
+        self._reads = 0
+        """How many reads of the version have ended."""
         self.found: str | None = None
         """The other backend's version of the application, as read last."""
         self.problem = "it has not been asked yet"
@@ -200,15 +209,23 @@ class _Forwarding:
                 cookies=_no_cookies(),
                 follow_redirects=False,
             ) as reader,
+            httpx.AsyncClient(
+                transport=self.transport,
+                timeout=VERSION_SECONDS,
+                limits=READER_LIMITS,
+                cookies=_no_cookies(),
+                follow_redirects=False,
+            ) as librarian,
         ):
-            self.client, self.reader = client, reader
+            self.client, self.reader, self.librarian = client, reader, librarian
             try:
                 # The backend starts whatever the other one says: the rest of
                 # it works while this component answers 503.
                 await self.read_version()
                 yield
             finally:
-                self.client = self.reader = None
+                self.client = self.reader = self.librarian = None
+                self._document = None
                 self.found = None
                 self.problem = "this backend is not running"
                 self.read_at = None
@@ -223,14 +240,21 @@ class _Forwarding:
     async def read_version(self, *, stale_only: bool = False) -> bool:
         """Read the other backend's version; whether it is the one expected.
 
-        With ``stale_only``, a caller that waited for another's read takes
-        that read's answer and reads nothing itself.
+        A caller that waited for another's read takes that read's answer and
+        reads nothing itself: callers at one time cost one read. With
+        ``stale_only``, a read younger than ``REREAD_AFTER`` is taken too.
         """
+        reads = self._reads
         async with self._reading:
+            if self._reads != reads:
+                return self.matches
             if stale_only and (self.matches or not self._stale()):
                 return self.matches
             before = (self.found, self.problem)
-            self.found, self.problem = await self._version()
+            try:
+                self.found, self.problem = await self._version()
+            finally:
+                self._reads += 1
             self.read_at = self.clock()
             if (self.found, self.problem) != before:
                 if self.matches:
@@ -317,25 +341,45 @@ class _Forwarding:
 
     async def document(self) -> Response:
         """The other backend's OpenAPI document of the application. It asks
-        for no principal, as the document of a composed application does."""
+        for no principal, as the document of a composed application does.
+
+        Read once for the version found: whoever asks, however often, costs
+        the other backend one request per version.
+        """
+        if self.librarian is None:
+            # Nothing but the document is asked for before the start: its
+            # address asks for no principal, so the gate lets it through.
+            return Refusal(
+                503, "Unavailable", "the backend is starting or stopping"
+            ).answer()
         refusal = await self.refusal()
         if refusal is not None:
             return self.refused(refusal)
-        assert self.reader is not None
-        url = f"{self.to}/{self.name}/openapi.json"
-        asked = self.reader.build_request(
-            "GET", url, headers={"accept": "application/json"}
-        )
-        try:
-            answer = await _send(self.reader, asked)
-        except httpx.HTTPError as error:
-            return self._unreached(error, f"GET {url}").answer()
-        return Response(
-            answer.content,
-            status_code=answer.status_code,
-            media_type=answer.headers.get("content-type"),
-            headers={"cache-control": "no-cache"},
-        )
+        async with self._fetching:
+            librarian, found = self.librarian, self.found
+            if librarian is None or found is None:
+                return Refusal(
+                    503, "Unavailable", "the backend is starting or stopping"
+                ).answer()
+            if self._document is not None and self._document[0] == found:
+                return self._document[1]
+            url = f"{self.to}/{self.name}/openapi.json"
+            asked = librarian.build_request(
+                "GET", url, headers={"accept": "application/json"}
+            )
+            try:
+                answer = await _send(librarian, asked)
+            except httpx.HTTPError as error:
+                return self._unreached(error, f"GET {url}").answer()
+            document = Response(
+                answer.content,
+                status_code=answer.status_code,
+                media_type=answer.headers.get("content-type"),
+                headers={"cache-control": "no-cache"},
+            )
+            if answer.status_code == 200:
+                self._document = (found, document)
+            return document
 
     def url_of(self, scope: Scope) -> str:
         """The address of a request at the other backend: the same path and
@@ -378,7 +422,10 @@ class _Forwarding:
                 return location
         except ValueError:
             return location
-        here = urlunsplit(("", "", parts.path or "/", parts.query, parts.fragment))
+        # One leading slash: a browser reads two, or a slash and a backslash,
+        # as the start of another site's address.
+        path = "/" + parts.path.lstrip("/\\")
+        here = urlunsplit(("", "", path, parts.query, parts.fragment))
         return here.encode("latin-1")
 
     async def forward(self, request: Request) -> Response:
@@ -515,8 +562,12 @@ def forwarding_component(
     of one of its roles, as its component has it where it is composed. An
     admin creates such a token at this backend too, and it is valid at the
     other one: without the check, this backend creates a token the application
-    would refuse. ``transport`` and ``clock`` stand in for the network and the
-    time in tests.
+    would refuse.
+
+    ``transport`` and ``clock`` stand in for the network and the time, and are
+    for tests alone. A given transport brings its own pool of connections,
+    which the component's three clients then share: neither the component's
+    limits on connections nor the time it keeps an idle one apply to it.
     """
     if roles.app != name:
         raise ValueError(
