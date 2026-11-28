@@ -24,12 +24,13 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import APIRouter, Request
+import uvicorn
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Message
 
 from oneberth.config import AppConfig, Config
-from oneberth.identity import Clock, Role, RoleTable, system_clock
+from oneberth.identity import Clock, IdentityError, Role, RoleTable, system_clock
 from oneberth.identity.memory import MemoryIdentityStore
 from oneberth.identity.testing import ManualClock
 from oneberth.web import (
@@ -43,7 +44,8 @@ from oneberth.web import (
     serve,
     while_connected,
 )
-from oneberth.web._forward import REREAD_AFTER
+from oneberth.web._component import receiver_decides
+from oneberth.web._forward import FORWARD_LIMITS, KEEPALIVE_SECONDS, REREAD_AFTER
 from oneberth.web.testing import (
     bearer,
     client_of,
@@ -79,6 +81,10 @@ CONSOLE = RoleTable(
 )
 
 
+MANY = 120
+"""More long polls than a client of httpx holds connections by default."""
+
+
 class RunGoneError(Exception):
     """An error of the manager's application."""
 
@@ -90,6 +96,9 @@ class Manager:
         self.seen: list[dict[str, Any]] = []
         self.poll_started = asyncio.Event()
         self.poll_ended = asyncio.Event()
+        self.polling = 0
+        self.many_poll = asyncio.Event()
+        """Set once ``MANY`` long polls wait at once."""
         self.changed = asyncio.Event()
         self.more = asyncio.Event()
         self.component = Component(
@@ -142,9 +151,13 @@ class Manager:
         @router.get("/changes", dependencies=[reading])
         async def changes(request: Request) -> dict[str, bool]:
             self.poll_started.set()
+            self.polling += 1
+            if self.polling >= MANY:
+                self.many_poll.set()
             try:
                 changed = await while_connected(request, self.changed.wait())
             finally:
+                self.polling -= 1
                 self.poll_ended.set()
             return {"changed": bool(changed)}
 
@@ -446,14 +459,27 @@ async def test_an_error_of_the_application_is_passed_back_unchanged(two: Two) ->
 
 
 async def test_the_document_of_the_application_is_the_managers(two: Two) -> None:
-    await signed_in(two.console, two.client)
-
+    # Nobody is signed in: a document asks for no principal, here as there.
     answer = await two.client.get("/flows/openapi.json")
+    own = await two.client.get("/console/openapi.json")
     asked_directly = await two.direct.get("/flows/openapi.json")
 
-    assert answer.status_code == 200
+    assert (answer.status_code, own.status_code) == (200, 200)
     assert answer.json() == asked_directly.json()
     assert "/flows/runs/{run}" in answer.json()["paths"]
+    assert two.manager.seen == []
+
+
+async def test_a_redirect_of_the_manager_stays_at_the_console(two: Two) -> None:
+    await signed_in(two.console, two.client)
+
+    answer = await two.client.get("/flows/runs/7/?state=open")
+
+    # The manager redirects to its own address, the one the console knows.
+    assert (answer.status_code, answer.headers["location"]) == (
+        307,
+        "/flows/runs/7?state=open",
+    )
 
 
 # The console's own checks come first.
@@ -521,10 +547,14 @@ async def test_a_path_does_not_leave_the_application(two: Two) -> None:
             "/flows/%2e%2e/auth/session",
             "/flows/runs/%2E%2E/%2E%2E/%2E%2E/auth/session",
             "/flows/./runs/%2e",
+            # An encoded slash joins dot segments into one segment.
+            "/flows/..%2f..%2fauth/session",
+            "/flows/runs%2F..%2F..%2Fauth",
+            "/flows/runs/..%5c..%5cauth",
         )
     ]
 
-    assert [answer.status_code for answer in answers] == [404, 404, 404]
+    assert {answer.status_code for answer in answers} == {404}
     assert two.manager.seen == []
 
 
@@ -639,20 +669,32 @@ class StandIn:
     def __init__(self) -> None:
         self.version: Any = "1.2"
         self.health: Callable[[], httpx.Response] | None = None
-        self.fails: Exception | None = None
+        self.fails: list[Exception] = []
+        """What the next requests fail with, one each."""
+        self.answer: Callable[[httpx.Request], httpx.Response] | None = None
         self.read = 0
+        self.reading = asyncio.Event()
+        self.hold: asyncio.Event | None = None
+        """What a read of the version waits for."""
         self.asked: list[httpx.Request] = []
 
     def transport(self) -> httpx.MockTransport:
-        def answer(request: httpx.Request) -> httpx.Response:
+        async def answer(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/health":
                 self.read += 1
+                self.reading.set()
+                if self.hold is not None:
+                    await self.hold.wait()
+                if self.fails:
+                    raise self.fails.pop(0)
                 if self.health is not None:
                     return self.health()
                 return httpx.Response(200, json={"versions": {"flows": self.version}})
             self.asked.append(request)
-            if self.fails is not None:
-                raise self.fails
+            if self.fails:
+                raise self.fails.pop(0)
+            if self.answer is not None:
+                return self.answer(request)
             # A body still to be read, as one from the network is.
             return httpx.Response(
                 200,
@@ -661,6 +703,10 @@ class StandIn:
             )
 
         return httpx.MockTransport(answer)
+
+    def forwarded(self) -> None:
+        """From here on, the version is the expected one, and known to be."""
+        self.version = "1.2"
 
 
 class _Whole(httpx.AsyncByteStream):
@@ -769,9 +815,9 @@ async def test_a_manager_that_does_not_answer_a_request_is_a_gateway_error(
     stand_in.version = "1.2"
     await client.get("/health")
 
-    stand_in.fails = httpx.ReadTimeout("no answer")
+    stand_in.fails = [httpx.ReadTimeout("no answer")]
     late = await client.get("/flows/runs/7")
-    stand_in.fails = httpx.ConnectError("no route to manager.internal")
+    stand_in.fails = [httpx.ConnectError("no route to manager.internal")]
     away = await client.get("/flows/runs/7")
 
     assert (late.status_code, late.json()["error"]) == (504, "GatewayTimeout")
@@ -796,6 +842,193 @@ async def test_the_address_at_the_manager_is_the_same_path_and_query(
     assert stand_in.asked[0].headers["host"] == "manager.internal:8000"
 
 
+async def test_requests_that_wait_for_one_read_of_the_version_read_nothing(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, clock, client = stood_in
+    clock.advance(REREAD_AFTER)
+    stand_in.reading.clear()
+    stand_in.hold = asyncio.Event()
+
+    asked = [asyncio.create_task(client.get("/flows/runs/7")) for _ in range(20)]
+    async with asyncio.timeout(10):
+        await stand_in.reading.wait()
+        for _ in range(50):  # every request reaches the read in flight
+            await asyncio.sleep(0)
+        stand_in.hold.set()
+        answers = await asyncio.gather(*asked)
+
+    assert {answer.status_code for answer in answers} == {503}
+    assert stand_in.read == 2  # the one at the start, and one for the twenty
+
+
+async def test_a_dropped_connection_is_tried_once_more_for_a_read_alone(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, _, client = stood_in
+    stand_in.forwarded()
+    dropped = httpx.RemoteProtocolError("Server disconnected")
+    stand_in.fails = [dropped]
+    health = await client.get("/health")  # the read of the version, too
+
+    stand_in.fails = [dropped]
+    read = await client.get("/flows/runs/7")
+    stand_in.fails = [dropped]
+    write = await client.post("/flows/runs", json={})
+    stand_in.fails = [dropped, dropped]
+    twice = await client.get("/flows/runs/7")
+
+    assert (health.status_code, stand_in.read) == (200, 3)
+    assert (read.status_code, write.status_code, twice.status_code) == (200, 502, 502)
+    assert [request.method for request in stand_in.asked] == [
+        "GET",
+        "GET",
+        "POST",
+        "GET",
+        "GET",
+    ]
+
+
+def test_an_idle_connection_is_kept_for_less_than_a_backend_keeps_it() -> None:
+    receiver = uvicorn.Config(app=lambda *_: None).timeout_keep_alive
+
+    assert 0 < KEEPALIVE_SECONDS < receiver
+    assert FORWARD_LIMITS.keepalive_expiry == KEEPALIVE_SECONDS
+    # A long poll holds a connection: their number has no limit of httpx's.
+    assert FORWARD_LIMITS.max_connections is None
+
+
+class _Cut(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'{"runs": [1, 2, '
+        raise httpx.ReadError("connection reset")
+
+
+async def test_an_answer_cut_short_does_not_end_as_a_whole_one(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, _, client = stood_in
+    stand_in.forwarded()
+    await client.get("/health")
+    stand_in.answer = lambda _: httpx.Response(200, stream=_Cut())
+
+    # The server drops the connection; in process, its error reaches the test.
+    with pytest.raises(httpx.ReadError):
+        await client.get("/flows/runs")
+
+
+class _Closing(httpx.AsyncByteStream):
+    def __init__(self, closed: list[bool]) -> None:
+        self.closed = closed
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b"%PDF"
+
+    async def aclose(self) -> None:
+        self.closed.append(True)
+
+
+async def test_headers_go_both_ways_in_the_bytes_they_came_in(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, _, client = stood_in
+    stand_in.forwarded()
+    await client.get("/health")
+    closed: list[bool] = []
+    name = 'attachment; filename="résumé — final.pdf"'.encode()
+    stand_in.answer = lambda _: httpx.Response(
+        200, headers=[(b"content-disposition", name)], stream=_Closing(closed)
+    )
+
+    answer = await client.get(
+        "/flows/runs/7/file", headers=[(b"accept-language", "pt-BR, é".encode())]
+    )
+
+    assert (answer.status_code, answer.content) == (200, b"%PDF")
+    assert dict(answer.headers.raw)[b"content-disposition"] == name
+    assert dict(stand_in.asked[0].headers.raw)[b"accept-language"] == (
+        "pt-BR, é".encode()
+    )
+    assert closed == [True]
+
+
+async def test_a_page_of_the_manager_keeps_the_headers_it_set(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, _, client = stood_in
+    stand_in.forwarded()
+    await client.get("/health")
+    policy = "default-src 'self'; frame-ancestors 'self'"
+    stand_in.answer = lambda _: httpx.Response(
+        200,
+        headers={
+            "content-type": "text/html",
+            "content-security-policy": policy,
+            "x-frame-options": "SAMEORIGIN",
+            "link": "</flows/view/2>; rel=next",
+        },
+        stream=_Whole(b"<p>a view</p>"),
+    )
+
+    answer = await client.get("/flows/view")
+
+    assert answer.headers["content-security-policy"] == policy
+    assert answer.headers["x-frame-options"] == "SAMEORIGIN"
+    assert answer.headers["link"] == "</flows/view/2>; rel=next"
+    # What the manager did not set is the console's.
+    assert answer.headers["referrer-policy"] == "same-origin"
+
+
+@pytest.mark.parametrize(
+    ("location", "passed"),
+    [
+        (f"{MANAGER_INSIDE}/flows/runs/7?a=1#top", "/flows/runs/7?a=1#top"),
+        ("HTTP://Manager.Internal:8000", "/"),
+        ("/flows/runs/7", "/flows/runs/7"),
+        ("runs/7", "runs/7"),
+        (
+            "http://manager.internal/flows/runs/7",
+            "http://manager.internal/flows/runs/7",
+        ),
+        ("https://elsewhere.example.com/x", "https://elsewhere.example.com/x"),
+    ],
+)
+async def test_a_location_at_the_managers_address_becomes_a_path(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+    location: str,
+    passed: str,
+) -> None:
+    stand_in, _, client = stood_in
+    stand_in.forwarded()
+    await client.get("/health")
+    stand_in.answer = lambda _: httpx.Response(
+        303, headers={"location": location}, stream=_Whole(b"")
+    )
+
+    answer = await client.post("/flows/runs", json={})
+
+    assert (answer.status_code, answer.headers["location"]) == (303, passed)
+
+
+async def test_the_document_is_refused_like_the_rest_while_the_versions_differ(
+    stood_in: tuple[StandIn, ManualClock, httpx.AsyncClient],
+) -> None:
+    stand_in, _, client = stood_in
+    client.cookies.clear()  # nobody is signed in
+
+    differ = await client.get("/flows/openapi.json")
+    stand_in.forwarded()
+    await client.get("/health")
+    stand_in.fails = [httpx.ConnectError("no route")]
+    away = await client.get("/flows/openapi.json")
+    forwarded = await client.get("/flows/openapi.json")
+
+    assert (differ.status_code, differ.json()["found"]) == (503, "1.1")
+    assert (away.status_code, away.json()["error"]) == (502, "BadGateway")
+    assert (forwarded.status_code, forwarded.json()) == (200, {"ok": True})
+    assert "authorization" not in stand_in.asked[-1].headers
+
+
 # What a host may compose.
 
 
@@ -812,6 +1045,8 @@ def test_the_component_takes_the_roles_of_its_own_application() -> None:
         "http://manager:8000/flows",
         "http://manager:8000?x=1",
         "http://user:secret@manager:8000",
+        "http://manager:80a0",
+        "http://manager:99999",
     ],
 )
 def test_the_other_backend_is_named_by_its_address_alone(to: str) -> None:
@@ -838,6 +1073,42 @@ async def test_an_applications_route_still_declares_a_permission(
         compose_app(
             [Component("console", CONSOLE, router)], config=config(), store=memory
         )
+
+
+async def test_an_application_cannot_leave_its_permission_to_a_receiver(
+    memory: MemoryIdentityStore,
+) -> None:
+    router = APIRouter()
+
+    @router.get("/admin", dependencies=[Depends(receiver_decides)])
+    async def admin() -> None: ...
+
+    with pytest.raises(CompositionError, match="declares no permission"):
+        compose_app(
+            [Component("console", CONSOLE, router)], config=config(), store=memory
+        )
+
+
+async def test_the_applications_check_of_a_service_token_holds_at_the_console(
+    memory: MemoryIdentityStore,
+) -> None:
+    async def check(role: str, resource: str | None) -> str | None:
+        return "flows has no reader today" if role == "flows/reader" else None
+
+    forwarded = forwarding_component(
+        "flows",
+        roles=FLOWS,
+        to=MANAGER_INSIDE,
+        version="1.2",
+        check_service_token=check,
+        transport=StandIn().transport(),
+    )
+    console = compose_app(
+        [console_component(), forwarded], config=config(), store=memory
+    )
+    async with running(console):
+        with pytest.raises(IdentityError, match="flows has no reader today"):
+            await service_token(console, "flows/reader")
 
 
 async def test_the_people_of_the_console_hold_the_roles_of_the_application(
@@ -874,17 +1145,22 @@ async def served(composition: Composition) -> AsyncIterator[str]:
             stop=stop,
         )
     )
-    async with asyncio.timeout(20):
-        await asyncio.wait(
-            {task, asyncio.create_task(ready.wait())}, return_when="FIRST_COMPLETED"
-        )
-    assert ready.is_set(), task.exception()
+    waiting = asyncio.create_task(ready.wait())
     try:
+        async with asyncio.timeout(20):
+            await asyncio.wait({task, waiting}, return_when="FIRST_COMPLETED")
+        # The server ended before it was ready: with its error, if it has one.
+        assert ready.is_set(), task.exception() if task.done() else "not ready"
         yield f"http://127.0.0.1:{listening.getsockname()[1]}"
     finally:
         stop.set()
-        async with asyncio.timeout(20):
-            await task
+        waiting.cancel()
+        try:
+            async with asyncio.timeout(20):
+                await task
+        finally:
+            task.cancel()
+            listening.close()
 
 
 async def test_two_backends_on_the_network_forward_a_stream_and_a_long_poll(
@@ -896,7 +1172,12 @@ async def test_two_backends_on_the_network_forward_a_stream_and_a_long_poll(
         async with served(console) as front:
             token = await service_token(console, "flows/reader")
             async with (
-                httpx.AsyncClient(base_url=front, headers=bearer(token)) as client,
+                httpx.AsyncClient(
+                    base_url=front,
+                    headers=bearer(token),
+                    limits=httpx.Limits(max_connections=None),
+                    timeout=20,
+                ) as client,
                 asyncio.timeout(20),
             ):
                 run = await client.get("/flows/runs/7?state=open")
@@ -911,7 +1192,17 @@ async def test_two_backends_on_the_network_forward_a_stream_and_a_long_poll(
                 await manager.poll_started.wait()
                 poll.cancel()  # the client leaves
                 await manager.poll_ended.wait()
+                # More long polls than httpx holds connections by default: the
+                # rest is forwarded, and the version is read, all the same.
+                polls = [
+                    asyncio.create_task(client.get("/flows/changes"))
+                    for _ in range(MANY)
+                ]
+                await manager.many_poll.wait()
                 health = await client.get("/health")
+                beside = await client.get("/flows/runs/8")
+                manager.changed.set()
+                polled = await asyncio.gather(*polls)
 
     assert (run.status_code, run.json()) == (
         200,
@@ -923,4 +1214,9 @@ async def test_two_backends_on_the_network_forward_a_stream_and_a_long_poll(
     assert (head.status_code, head.content) == (405, b"")
     assert (refused.status_code, refused.json()["error"]) == (403, "Forbidden")
     assert (first, rest) == (b"one\n", b"two\n")
-    assert health.json()["components"] == {"flows": "ok"}
+    assert (health.status_code, health.json()["components"]) == (
+        200,
+        {"flows": "ok"},
+    )
+    assert beside.status_code == 200
+    assert {answer.status_code for answer in polled} == {200}

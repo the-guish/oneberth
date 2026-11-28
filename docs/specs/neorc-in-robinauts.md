@@ -38,9 +38,18 @@ components over that address ([shell.md](shell.md)).
   neorc's own long poll, which is 25 seconds.
 - The component passes on a fixed list of headers, and never a cookie. A cookie the manager
   sets does not come back either.
-- neorc's OpenAPI document is forwarded like any other address of `/neorc/`.
+- A page that a neorc route serves with security headers of its own keeps them, as in a
+  composition.
+- A redirect of the manager to its own address comes back as a path of Robinauts.
+- A path with a `.` or `..` segment is answered 404, however the segment is encoded.
+- neorc's OpenAPI document is the manager's. It asks for no principal, as the document of a
+  composed application does.
 - The component answers 502 when the manager cannot be reached, and 504 when the manager
-  does not answer in time.
+  does not answer in time. An answer cut short on its way ends the person's connection.
+- The component reads the version over connections of its own. Long polls, however many,
+  keep neither the version nor another request waiting.
+- A read that the manager's closing of an idle connection fails is sent once more. A write
+  is not.
 
 ## One version
 
@@ -75,6 +84,13 @@ components over that address ([shell.md](shell.md)).
 - The host gives neorc's root component its source of forms. neorc draws the basic form for
   a flow the host has no form for.
 - A form sends the flow's inputs, whoever described it.
+
+## Service tokens of neorc's roles
+
+- An admin creates a service token of a neorc role at Robinauts too, and the token is valid
+  at the manager ([identity.md](identity.md), "Service tokens").
+- neorc refuses some tokens, such as a worker token for a queue nobody declared. The host
+  gives the forwarding component that check, and Robinauts then refuses the same tokens.
 
 ## Requests of the backend's own
 

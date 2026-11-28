@@ -180,7 +180,7 @@ has one route for every path. Two answers:
 - The exemption, which the code has today. The route declares no permission. The
   composition checks that a principal is signed in, and the other backend checks the
   permission ([identity.md](../specs/identity.md), "Between two backends"). `compose_app`
-  accepts this for oneberth's own dependency `receiver_decides` alone.
+  accepts this on a router that `forwarding_component` built, and on no other.
 - The mirror. The host gives the component the other backend's routes with their
   permissions, and the composition checks each before it forwards. The two backends then
   hold the same table twice, in one release.

@@ -41,7 +41,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -49,12 +49,19 @@ from fastapi.responses import JSONResponse
 from starlette.responses import Response, StreamingResponse
 from starlette.types import Scope
 
-from oneberth.identity import AuthenticationError, Clock, RoleTable, system_clock
+from oneberth.identity import (
+    AuthenticationError,
+    Clock,
+    RoleTable,
+    ServiceTokenCheck,
+    system_clock,
+)
 from oneberth.web._backend import backend_of
 from oneberth.web._checks import bearer_of
 from oneberth.web._component import (
     Component,
     Context,
+    forwards,
     receiver_decides,
     while_connected,
 )
@@ -98,20 +105,54 @@ RESPONSE_HEADERS = (
     "content-disposition",
     "content-encoding",
     "content-length",
+    "content-security-policy",
     "content-type",
     "etag",
     "last-modified",
+    "link",
     "location",
+    "referrer-policy",
     "retry-after",
     "vary",
     "www-authenticate",
+    "x-content-type-options",
+    "x-frame-options",
 )
 """The headers of an answer that the component passes back. Never
-``Set-Cookie``."""
+``Set-Cookie``. The security headers are the other backend's: a page that a
+route there serves with headers of its own keeps them, as in a composition.
+A ``Location`` at the other backend's address becomes a path of this one."""
+
+_REQUEST_HEADERS = frozenset(name.encode() for name in REQUEST_HEADERS)
+_RESPONSE_HEADERS = frozenset(name.encode() for name in RESPONSE_HEADERS)
+
+REPEATED_METHODS = frozenset({"GET", "HEAD"})
+"""The methods of a request that is sent once more when the other backend
+drops its connection before it answers."""
+
+_DROPPED = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
+
+KEEPALIVE_SECONDS = 2.0
+"""How long the component keeps an idle connection to the other backend.
+Shorter than the 5 seconds a backend on uvicorn keeps one: the component never
+sends on a connection the other backend is closing."""
+
+FORWARD_LIMITS = httpx.Limits(
+    max_connections=None,
+    max_keepalive_connections=20,
+    keepalive_expiry=KEEPALIVE_SECONDS,
+)
+"""A forwarded request holds one connection on each side, a long poll for as
+long as it waits. The component opens as many as the backend is asked for:
+its own listener is what bounds them."""
+
+READER_LIMITS = httpx.Limits(
+    max_connections=4, max_keepalive_connections=1, keepalive_expiry=KEEPALIVE_SECONDS
+)
 
 
 class _Forwarding:
-    """What the component knows of the other backend, and its client to it."""
+    """What the component knows of the other backend, and its clients to it."""
 
     def __init__(
         self,
@@ -125,11 +166,16 @@ class _Forwarding:
     ) -> None:
         self.name = name
         self.to = to
+        self.origin = _origin(urlsplit(to))
         self.version = version
         self.timeout = timeout
         self.transport = transport
         self.clock = clock
         self.client: httpx.AsyncClient | None = None
+        """The client that forwards. A long poll holds one of its connections."""
+        self.reader: httpx.AsyncClient | None = None
+        """The client that reads the version and the document, with connections
+        of its own: the forwarded requests never keep it waiting."""
         self.found: str | None = None
         """The other backend's version of the application, as read last."""
         self.problem = "it has not been asked yet"
@@ -139,23 +185,30 @@ class _Forwarding:
 
     @asynccontextmanager
     async def lifespan(self, context: Context) -> AsyncIterator[None]:
-        # A jar that keeps no cookie: what the other backend sets for one
-        # person never goes out with the request of another.
-        jar = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
-        async with httpx.AsyncClient(
-            transport=self.transport,
-            timeout=httpx.Timeout(self.timeout, connect=CONNECT_SECONDS),
-            cookies=jar,
-            follow_redirects=False,
-        ) as client:
-            self.client = client
+        async with (
+            httpx.AsyncClient(
+                transport=self.transport,
+                timeout=httpx.Timeout(self.timeout, connect=CONNECT_SECONDS),
+                limits=FORWARD_LIMITS,
+                cookies=_no_cookies(),
+                follow_redirects=False,
+            ) as client,
+            httpx.AsyncClient(
+                transport=self.transport,
+                timeout=VERSION_SECONDS,
+                limits=READER_LIMITS,
+                cookies=_no_cookies(),
+                follow_redirects=False,
+            ) as reader,
+        ):
+            self.client, self.reader = client, reader
             try:
                 # The backend starts whatever the other one says: the rest of
                 # it works while this component answers 503.
                 await self.read_version()
                 yield
             finally:
-                self.client = None
+                self.client = self.reader = None
                 self.found = None
                 self.problem = "this backend is not running"
                 self.read_at = None
@@ -164,9 +217,18 @@ class _Forwarding:
     def matches(self) -> bool:
         return self.found == self.version
 
-    async def read_version(self) -> bool:
-        """Read the other backend's version; whether it is the one expected."""
+    def _stale(self) -> bool:
+        return self.read_at is None or self.clock() - self.read_at >= REREAD_AFTER
+
+    async def read_version(self, *, stale_only: bool = False) -> bool:
+        """Read the other backend's version; whether it is the one expected.
+
+        With ``stale_only``, a caller that waited for another's read takes
+        that read's answer and reads nothing itself.
+        """
         async with self._reading:
+            if stale_only and (self.matches or not self._stale()):
+                return self.matches
             before = (self.found, self.problem)
             self.found, self.problem = await self._version()
             self.read_at = self.clock()
@@ -189,10 +251,8 @@ class _Forwarding:
 
     async def refusal(self) -> Refusal | None:
         """Why a request is not forwarded now; ``None`` when it is."""
-        if not self.matches and (
-            self.read_at is None or self.clock() - self.read_at >= REREAD_AFTER
-        ):
-            await self.read_version()
+        if not self.matches and self._stale():
+            await self.read_version(stale_only=True)
         return None if self.matches else self._refusal()
 
     def _refusal(self) -> Refusal:
@@ -221,16 +281,26 @@ class _Forwarding:
             status_code=refusal.status,
         )
 
+    def _unreached(self, error: httpx.HTTPError, what: str) -> Refusal:
+        """The answer for a request the other backend did not answer."""
+        if isinstance(error, httpx.TimeoutException):
+            return Refusal(
+                504, "GatewayTimeout", f"the {self.name} backend did not answer in time"
+            )
+        log.warning("%s was not forwarded: %r", what, error)
+        return Refusal(
+            502, "BadGateway", f"the {self.name} backend could not be reached"
+        )
+
     async def _version(self) -> tuple[str | None, str]:
         """The version the other backend's ``/health`` states for the
         application, or why there is none."""
-        assert self.client is not None
+        assert self.reader is not None
+        asked = self.reader.build_request(
+            "GET", f"{self.to}/health", headers={"accept": "application/json"}
+        )
         try:
-            answer = await self.client.get(
-                f"{self.to}/health",
-                headers={"accept": "application/json"},
-                timeout=VERSION_SECONDS,
-            )
+            answer = await _send(self.reader, asked)
         except httpx.HTTPError as error:
             log.debug("%s/health was not read: %r", self.to, error)
             return None, "it does not answer"
@@ -245,6 +315,28 @@ class _Forwarding:
             return None, f"its /health states no version of {self.name}"
         return found, ""
 
+    async def document(self) -> Response:
+        """The other backend's OpenAPI document of the application. It asks
+        for no principal, as the document of a composed application does."""
+        refusal = await self.refusal()
+        if refusal is not None:
+            return self.refused(refusal)
+        assert self.reader is not None
+        url = f"{self.to}/{self.name}/openapi.json"
+        asked = self.reader.build_request(
+            "GET", url, headers={"accept": "application/json"}
+        )
+        try:
+            answer = await _send(self.reader, asked)
+        except httpx.HTTPError as error:
+            return self._unreached(error, f"GET {url}").answer()
+        return Response(
+            answer.content,
+            status_code=answer.status_code,
+            media_type=answer.headers.get("content-type"),
+            headers={"cache-control": "no-cache"},
+        )
+
     def url_of(self, scope: Scope) -> str:
         """The address of a request at the other backend: the same path and
         query. Raises ``Refusal`` for a path that leaves ``/<name>/``."""
@@ -254,14 +346,40 @@ class _Forwarding:
         root = quote(scope.get("root_path", ""))
         if root and path.startswith(root + "/"):
             path = path[len(root) :]
-        own = f"/{self.name}"
-        if not path.startswith(own + "/") or any(
-            unquote(segment) in (".", "..") or "\\" in unquote(segment)
-            for segment in path.split("/")
+        # Decoded whole: an encoded slash joins no dot segments past the check.
+        decoded = unquote(path)
+        if (
+            not path.startswith(f"/{self.name}/")
+            or "\\" in decoded
+            or any(part in (".", "..") for part in decoded.split("/"))
         ):
             raise Refusal(404, "NotFound", "Not Found")
         query = scope.get("query_string", b"").decode("latin-1")
         return f"{self.to}{path}" + (f"?{query}" if query else "")
+
+    def _passed_back(self, answer: httpx.Response) -> list[tuple[bytes, bytes]]:
+        """The headers of an answer that go back, in the bytes they came in."""
+        passed: list[tuple[bytes, bytes]] = []
+        for name, value in answer.headers.raw:
+            name = name.lower()
+            if name not in _RESPONSE_HEADERS:
+                continue
+            if name == b"location":
+                value = self._here(value)
+            passed.append((name, value))
+        return passed
+
+    def _here(self, location: bytes) -> bytes:
+        """A ``Location`` at the other backend's address, as a path of this
+        backend: both serve the application at the same addresses."""
+        try:
+            parts = urlsplit(location.decode("latin-1"))
+            if not parts.scheme or _origin(parts) != self.origin:
+                return location
+        except ValueError:
+            return location
+        here = urlunsplit(("", "", parts.path or "/", parts.query, parts.fragment))
+        return here.encode("latin-1")
 
     async def forward(self, request: Request) -> Response:
         refusal = await self.refusal()
@@ -277,42 +395,79 @@ class _Forwarding:
                 "nobody is signed in: send a bearer, or sign in at /ui/"
             )
         url = self.url_of(request.scope)
-        headers = [
+        # In the bytes they came in: a header is passed on, never read.
+        headers: list[tuple[bytes, bytes]] = [
             (name, value)
-            for name in REQUEST_HEADERS
-            for value in request.headers.getlist(name)
+            for name, value in request.scope["headers"]
+            if name.lower() in _REQUEST_HEADERS
         ]
         if "accept-encoding" not in request.headers:
             # The answer goes back as its bytes are: ask for no encoding the
             # client did not ask for.
-            headers.append(("accept-encoding", "identity"))
-        headers.append(("authorization", f"Bearer {secret}"))
+            headers.append((b"accept-encoding", b"identity"))
+        headers.append((b"authorization", b"Bearer " + secret.encode("latin-1")))
         body = await request.body()
         asked = self.client.build_request(
             request.method, url, headers=headers, content=body or None
         )
         try:
             answer = await while_connected(
-                request, self.client.send(asked, stream=True)
+                request,
+                _send(
+                    self.client,
+                    asked,
+                    stream=True,
+                    again=request.method in REPEATED_METHODS,
+                ),
             )
-        except httpx.TimeoutException:
-            return Refusal(
-                504, "GatewayTimeout", f"the {self.name} backend did not answer in time"
-            ).answer()
         except httpx.HTTPError as error:
-            log.warning("%s %s was not forwarded: %r", request.method, url, error)
-            return Refusal(
-                502, "BadGateway", f"the {self.name} backend could not be reached"
-            ).answer()
+            return self._unreached(error, f"{request.method} {url}").answer()
         if answer is None:  # the client left
             return Response(status_code=499)
-        passed = StreamingResponse(_bytes_of(answer), status_code=answer.status_code)
-        passed.raw_headers = [
-            (name.encode("latin-1"), value.encode("latin-1"))
-            for name in RESPONSE_HEADERS
-            for value in answer.headers.get_list(name)
-        ]
+        try:
+            passed = StreamingResponse(
+                _bytes_of(answer), status_code=answer.status_code
+            )
+            passed.raw_headers = self._passed_back(answer)
+        except BaseException:
+            await answer.aclose()
+            raise
         return passed
+
+
+def _origin(parts: SplitResult) -> tuple[str, str, int | None]:
+    """The scheme, the host and the port of an address, the default port
+    included. Raises ``ValueError`` for a port that is no number."""
+    scheme = parts.scheme.lower()
+    port = parts.port or {"http": 80, "https": 443}.get(scheme)
+    return scheme, (parts.hostname or "").lower(), port
+
+
+def _no_cookies() -> CookieJar:
+    """A jar that keeps no cookie: what the other backend sets for one person
+    never goes out with the request of another."""
+    return CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+
+
+async def _send(
+    client: httpx.AsyncClient,
+    asked: httpx.Request,
+    *,
+    stream: bool = False,
+    again: bool = True,
+) -> httpx.Response:
+    """Send ``asked``, and once more when its connection was dropped.
+
+    A kept connection that the other backend closes as the request goes out
+    fails before any answer. ``again`` says whether the request is safe to
+    repeat.
+    """
+    try:
+        return await client.send(asked, stream=stream)
+    except _DROPPED:
+        if not again:
+            raise
+    return await client.send(asked, stream=stream)
 
 
 async def _bytes_of(answer: httpx.Response) -> AsyncIterator[bytes]:
@@ -322,8 +477,10 @@ async def _bytes_of(answer: httpx.Response) -> AsyncIterator[bytes]:
         async for chunk in answer.aiter_raw():
             yield chunk
     except httpx.HTTPError as error:
-        # The status has gone out: the answer is cut short, as it was here.
+        # The status has gone out. Raised, so the server drops the client's
+        # connection: an answer cut short must not end as a whole one does.
         log.warning("an answer of %s was cut short: %r", answer.request.url, error)
+        raise
     finally:
         await answer.aclose()
 
@@ -335,6 +492,7 @@ def forwarding_component(
     to: str,
     version: str,
     timeout: float = FORWARD_TIMEOUT_SECONDS,
+    check_service_token: ServiceTokenCheck | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     clock: Clock = system_clock,
 ) -> Component:
@@ -353,13 +511,26 @@ def forwarding_component(
 
     ``timeout`` is how many seconds the component waits for the other backend
     to answer. Give it more than the other backend's longest long poll.
-    ``transport`` and ``clock`` stand in for the network and the time in tests.
+    ``check_service_token`` is the application's own check of a service token
+    of one of its roles, as its component has it where it is composed. An
+    admin creates such a token at this backend too, and it is valid at the
+    other one: without the check, this backend creates a token the application
+    would refuse. ``transport`` and ``clock`` stand in for the network and the
+    time in tests.
     """
     if roles.app != name:
         raise ValueError(
             f"the forwarding component {name!r} was given the roles of {roles.app!r}"
         )
-    parts = urlsplit(to)
+    problem = (
+        f"{to!r} is not the address of a backend: http or https, a host, and no path"
+    )
+    try:
+        parts = urlsplit(to)
+        _origin(parts)  # a port that is no number raises
+        httpx.URL(to)
+    except (ValueError, httpx.InvalidURL):
+        raise ValueError(problem) from None
     if (
         parts.scheme not in ("http", "https")
         or not parts.hostname
@@ -369,10 +540,7 @@ def forwarding_component(
         or parts.username
         or parts.password
     ):
-        raise ValueError(
-            f"{to!r} is not the address of a backend: http or https, a host, "
-            "and no path"
-        )
+        raise ValueError(problem)
     if timeout <= 0:
         raise ValueError("the timeout is a number of seconds above zero")
     state = _Forwarding(
@@ -390,6 +558,8 @@ def forwarding_component(
         lifespan=state.lifespan,
         health=state.health,
         version=version,
+        document=state.document,
+        check_service_token=check_service_token,
     )
 
 
@@ -414,4 +584,4 @@ def _router(state: _Forwarding) -> APIRouter:
         include_in_schema=False,
         response_model=None,
     )
-    return router
+    return forwards(router)

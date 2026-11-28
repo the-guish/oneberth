@@ -56,6 +56,7 @@ from oneberth.web._component import (
     Component,
     Context,
     Permit,
+    is_forwarding,
     left_to_receiver,
     permits_of,
 )
@@ -388,19 +389,23 @@ def compose_app(
     )
     for component in apps:
         prefix = f"/{component.name}"
-        # A component that forwards has no document of its own: the other
-        # backend's is forwarded like any other address.
-        if all(route.permit is not None for route in declared[component.name]):
-            front.add_api_route(
-                f"{prefix}/openapi.json",
-                _document(
-                    component.title or component.name,
-                    component.version,
-                    [(component.router, prefix)],
-                ),
-                include_in_schema=False,
-            )
+        front.add_api_route(
+            f"{prefix}/openapi.json",
+            component.document
+            or _document(
+                component.title or component.name,
+                component.version,
+                [(component.router, prefix)],
+            ),
+            include_in_schema=False,
+            response_model=None,
+        )
         _include(front, component.router, prefix)
+        # The document asks for no principal, whatever route of the component
+        # its address would meet.
+        front_rules.append(
+            Rule(f"{prefix}/openapi.json", frozenset({"GET"}), public=True)
+        )
         front_rules += _rules(prefix, declared[component.name])
     front.add_api_route("/", _to_interface, include_in_schema=False)
     front.add_api_route("/ui", _to_interface, include_in_schema=False)
@@ -512,7 +517,8 @@ def _declared(
 
     A route takes its ``permit`` from its own dependencies, or from those of an
     ``include_router`` call above it. It declares one in all. A route of
-    oneberth's forwarding component declares ``receiver_decides`` instead.
+    oneberth's forwarding component declares ``receiver_decides`` instead: on
+    any other router, that dependency declares nothing.
     """
     found: list[_Declared] = []
     for route in _routes_of(component.router):
@@ -527,7 +533,11 @@ def _declared(
         methods = ",".join(sorted(route.methods or ()))
         where = f"{component.name}: {methods} {route.path}"
         permits, _ = permits_of(route.dependant)
-        if not permits and left_to_receiver(route.dependant):
+        if (
+            not permits
+            and left_to_receiver(route.dependant)
+            and is_forwarding(component.router)
+        ):
             found.append(_Declared(route.path, frozenset(route.methods or ()), None))
             continue
         if not permits:

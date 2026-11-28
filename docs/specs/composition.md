@@ -91,8 +91,8 @@ standalone neorc and in Robinauts.
 The forwarding component is oneberth's. It serves `/neorc/` by passing each request to
 another backend ([neorc-in-robinauts.md](neorc-in-robinauts.md), "Forwarded").
 oneberth knows no application. The host gives the forwarding component the application's
-name, its role table, the address of the other backend and the version of the application
-the host was built for.
+name, its role table, its check of a service token, the address of the other backend and
+the version of the application the host was built for.
 
 ## The interface is composed at build time
 

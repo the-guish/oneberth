@@ -1152,17 +1152,23 @@ async def served(
             stop=stop,
         )
     )
-    async with asyncio.timeout(20):
-        await asyncio.wait(
-            {task, asyncio.create_task(ready.wait())}, return_when="FIRST_COMPLETED"
-        )
-    assert ready.is_set(), task.exception()
+    waiting = asyncio.create_task(ready.wait())
     try:
+        async with asyncio.timeout(20):
+            await asyncio.wait({task, waiting}, return_when="FIRST_COMPLETED")
+        # The server ended before it was ready: with its error, if it has one.
+        assert ready.is_set(), task.exception() if task.done() else "not ready"
         yield addresses[0], addresses[1] if worker else None
     finally:
         stop.set()
-        async with asyncio.timeout(20):
-            await task
+        waiting.cancel()
+        try:
+            async with asyncio.timeout(20):
+                await task
+        finally:
+            task.cancel()
+            for listening in sockets:
+                listening.close()
 
 
 async def test_a_long_poll_ends_when_the_client_leaves(
