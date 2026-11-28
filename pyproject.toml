@@ -6,11 +6,13 @@ members = ["python/*"]
 
 [tool.uv.sources]
 oneberth = { workspace = true }
+oneberth-oidc = { workspace = true }
 
 [dependency-groups]
 dev = [
     # The adapters' extras, for their tests. The core's tests import none of it.
     "oneberth[postgres,providers,web]",
+    "oneberth-oidc",
     "mypy>=2",
     # The browser journey. The browser itself is installed apart; without it,
     # that test skips.
@@ -44,8 +46,13 @@ files = [
     "python/*/tests",
 ]
 
+# Authlib ships no type hints.
+[[tool.mypy.overrides]]
+module = ["authlib.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
-testpaths = ["python/oneberth/tests"]
+testpaths = ["python/oneberth/tests", "python/oneberth-oidc/tests"]
 addopts = [
     "--strict-config",
     "--strict-markers",

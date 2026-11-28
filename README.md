@@ -5,9 +5,13 @@ oneberth is the shared base of [neorc](https://github.com/the-guish/neorc) and
 and roles, the web application, the application shell, the admin scripts and the
 desktop launcher.
 
-It ships two packages:
+It ships three packages:
 
 - `oneberth`, a Python library, under [python/oneberth](python/oneberth);
+- `oneberth-oidc`, a thin Python package, under [python/oneberth-oidc](python/oneberth-oidc).
+  An application signs people and services in against Okta or Keycloak with it, and
+  checks their roles. The provider issues every token, and the package keeps no store
+  ([docs/specs/oidc.md](docs/specs/oidc.md));
 - `@oneberth/ui`, a node package of interface components, under [ts](ts).
 
 ## What is built

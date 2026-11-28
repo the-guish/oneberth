@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "oneberth-oidc"
+dynamic = ["version"]
+description = "Sign-in and roles for an application, against an OpenID Connect provider"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "AUTHORS"]
+authors = [{ name = "The oneberth Authors" }]
+maintainers = [{ name = "Luis Castro", email = "dev@guish.in" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: Session",
+    "Typing :: Typed",
+]
+# The provider issues every token, and the package keeps no store. See
+# docs/specs/oidc.md.
+dependencies = [
+    # The browser's sign-in: discovery, the code flow with PKCE, the ID token.
+    "authlib>=1.9.5",
+    # The FastAPI dependency and the /auth routes.
+    "fastapi>=0.120",
+    # Authlib's client, and the JWKS of the bearer check.
+    "httpx>=0.28",
+    # The signed cookie of Starlette's SessionMiddleware.
+    "itsdangerous>=2.2",
+    # The bearer check: PyJWT, with cryptography for RSA and EC keys. 2.15.1
+    # caches what an overridden fetch_data returns.
+    "pyjwt[crypto]>=2.15.1",
+    "starlette>=0.49",
+]
+
+[project.urls]
+Homepage = "https://github.com/the-guish/oneberth"
+Issues = "https://github.com/the-guish/oneberth/issues"
+
+[tool.hatch.version]
+source = "vcs"
+raw-options = { root = "../.." }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oneberth_oidc"]
