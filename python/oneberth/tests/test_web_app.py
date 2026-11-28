@@ -943,7 +943,11 @@ async def test_the_components_start_in_order_and_stop_in_reverse(
     assert (starting.status_code, starting.json()["status"]) == (503, "starting")
     assert (well.status_code, well.json()) == (
         200,
-        {"status": "ok", "components": {"jobs": "ok"}},
+        {
+            "status": "ok",
+            "components": {"jobs": "ok"},
+            "versions": {"notes": "1.2", "jobs": "0"},
+        },
     )
     assert (failing.status_code, failing.json()["components"]) == (
         503,

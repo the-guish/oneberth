@@ -26,15 +26,30 @@
 
 ### Out of this version
 
-- The forwarding component, and a person's credential sent from one backend to another.
-- The version check between Robinauts and neorc's manager.
-- Two backends on one store, and neorc's own address beside Robinauts'.
+- A backend that composes the forwarding component. oneberth holds the component already
+  (["Built ahead of the cluster"](#built-ahead-of-the-cluster)).
+- Two backends on one store in a deployment, and neorc's own address beside Robinauts'.
 - Workers that the platform starts, with tokens from the platform's secrets.
 - The worker listener as a service of its own, with a network policy.
 - Untrusted workers: a worker in a VM, the egress proxy that puts real keys in the place of
   fake ones, and the narrower worker routes. The path between a VM and the worker listener
   is open.
 - Publishing the packages to PyPI and npm.
+
+### Built ahead of the cluster
+
+oneberth holds the forwarding component, `forwarding_component` in `oneberth.web`
+([neorc-in-robinauts.md](../specs/neorc-in-robinauts.md), "Forwarded" and "One version").
+A backend whose interface shows neorc's pages, with neorc's manager as a service of its
+own, needs it before the cluster's plan.
+
+- The component sends a person's credential to the other backend as a bearer, and reads the
+  other backend's version at `/health`.
+- Its tests compose two backends on one memory store.
+- `/health` states each component's version. neorc's manager states its own once neorc pins
+  this oneberth and gives its component its version. A component without one states `0`.
+- The local mode is not covered. A local session lives in the memory of one backend, and a
+  second backend does not find it.
 
 ## Pins
 
@@ -155,6 +170,24 @@ Steps 1 to 7 remove the duplication.
 Steps 8 to 11 are the desktop.
 
 ## Decisions needed
+
+### Now
+
+**Who checks the permission of a forwarded request?** Every route declares a permission
+([composition.md](../specs/composition.md), "A component"), and the forwarding component
+has one route for every path. Two answers:
+
+- The exemption, which the code has today. The route declares no permission. The
+  composition checks that a principal is signed in, and the other backend checks the
+  permission ([identity.md](../specs/identity.md), "Between two backends"). `compose_app`
+  accepts this for oneberth's own dependency `receiver_decides` alone.
+- The mirror. The host gives the component the other backend's routes with their
+  permissions, and the composition checks each before it forwards. The two backends then
+  hold the same table twice, in one release.
+
+The exemption is a working assumption. The choice lives in two places: `_router` in
+`oneberth/web/_forward.py`, and `receiver_decides` in `oneberth/web/_component.py`.
+composition.md gains a sentence once it is decided.
 
 ### After this version
 

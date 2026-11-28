@@ -52,7 +52,13 @@ from oneberth.identity._roles import is_app_name
 from oneberth.web import _auth
 from oneberth.web._backend import Backend
 from oneberth.web._checks import Cookies
-from oneberth.web._component import Component, Context, Permit, permits_of
+from oneberth.web._component import (
+    Component,
+    Context,
+    Permit,
+    left_to_receiver,
+    permits_of,
+)
 from oneberth.web._errors import (
     ErrorBody,
     Refusal,
@@ -382,15 +388,18 @@ def compose_app(
     )
     for component in apps:
         prefix = f"/{component.name}"
-        front.add_api_route(
-            f"{prefix}/openapi.json",
-            _document(
-                component.title or component.name,
-                component.version,
-                [(component.router, prefix)],
-            ),
-            include_in_schema=False,
-        )
+        # A component that forwards has no document of its own: the other
+        # backend's is forwarded like any other address.
+        if all(route.permit is not None for route in declared[component.name]):
+            front.add_api_route(
+                f"{prefix}/openapi.json",
+                _document(
+                    component.title or component.name,
+                    component.version,
+                    [(component.router, prefix)],
+                ),
+                include_in_schema=False,
+            )
         _include(front, component.router, prefix)
         front_rules += _rules(prefix, declared[component.name])
     front.add_api_route("/", _to_interface, include_in_schema=False)
@@ -424,6 +433,7 @@ def compose_app(
     )
     worker.add_middleware(Shield)
     for component in apps:
+        backend.versions[component.name] = component.version
         if component.health is not None:
             backend.health[component.name] = component.health
     return Composition(front, worker, backend, apps, started)
@@ -475,7 +485,9 @@ class _Declared:
 
     path: str
     methods: frozenset[str]
-    permit: Permit
+    permit: Permit | None
+    """``None`` for a route of the forwarding component: it needs a principal,
+    and the backend it forwards to decides the permission."""
 
 
 def _routes_of(router: APIRouter) -> Iterable[Any]:
@@ -499,7 +511,8 @@ def _declared(
     """Each route of a component and the permission it declares, or the problems.
 
     A route takes its ``permit`` from its own dependencies, or from those of an
-    ``include_router`` call above it. It declares one in all.
+    ``include_router`` call above it. It declares one in all. A route of
+    oneberth's forwarding component declares ``receiver_decides`` instead.
     """
     found: list[_Declared] = []
     for route in _routes_of(component.router):
@@ -514,6 +527,9 @@ def _declared(
         methods = ",".join(sorted(route.methods or ()))
         where = f"{component.name}: {methods} {route.path}"
         permits, _ = permits_of(route.dependant)
+        if not permits and left_to_receiver(route.dependant):
+            found.append(_Declared(route.path, frozenset(route.methods or ()), None))
+            continue
         if not permits:
             problems.append(f"{where} declares no permission: add permit(...)")
             continue
@@ -544,7 +560,9 @@ def _declared(
 
 def _rules(prefix: str, declared: Sequence[_Declared]) -> list[Rule]:
     return [
-        Rule(
+        Rule(prefix + route.path, route.methods)
+        if route.permit is None
+        else Rule(
             prefix + route.path,
             route.methods,
             route.permit.permission,
@@ -638,7 +656,10 @@ def _install_errors(app: FastAPI, apps: Sequence[Component]) -> None:
 async def _health(request: Request) -> JSONResponse:
     backend: Backend = request.app.state.oneberth
     if backend.access_or_none is None:
-        return JSONResponse({"status": "starting", "components": {}}, status_code=503)
+        return JSONResponse(
+            {"status": "starting", "components": {}, "versions": backend.versions},
+            status_code=503,
+        )
     states: dict[str, str] = {}
     for component, healthy in backend.health.items():
         try:
@@ -649,7 +670,11 @@ async def _health(request: Request) -> JSONResponse:
         states[component] = "ok" if well else "failing"
     ok = all(state == "ok" for state in states.values())
     return JSONResponse(
-        {"status": "ok" if ok else "failing", "components": states},
+        {
+            "status": "ok" if ok else "failing",
+            "components": states,
+            "versions": backend.versions,
+        },
         status_code=200 if ok else 503,
     )
 

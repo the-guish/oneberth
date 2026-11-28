@@ -36,16 +36,24 @@ components over that address ([shell.md](shell.md)).
 - The answer goes back unchanged: the status, the error body, the long poll as it arrives.
 - A forwarded long poll holds one connection on each side. The component waits longer than
   neorc's own long poll, which is 25 seconds.
-- The component passes on a fixed list of headers, and never a cookie.
+- The component passes on a fixed list of headers, and never a cookie. A cookie the manager
+  sets does not come back either.
+- neorc's OpenAPI document is forwarded like any other address of `/neorc/`.
+- The component answers 502 when the manager cannot be reached, and 504 when the manager
+  does not answer in time.
 
 ## One version
 
 - A Robinauts release pins one neorc version. The Python packages and the node package of
   that release come from the same commit.
 - The composed way cannot disagree: one install holds both.
-- The forwarding component reads the manager's version at its start and at each health check.
-  It answers `/neorc/` with 503 and the two versions while they differ. The rest of Robinauts
-  keeps working.
+- The manager states the version of its `neorc` component at `/health`
+  ([composition.md](composition.md), "Addresses").
+- The forwarding component reads the manager's version there, at its start and at each
+  health check. It answers `/neorc/` with 503 and the two versions while they differ, and
+  while the manager's version cannot be read. The rest of Robinauts keeps working.
+- While it answers 503, a request reads the version again, a few seconds after the last read.
+- The component is failing in Robinauts' `/health` while it answers 503.
 - The oneberth store has a version of its own ([identity.md](identity.md), "One store per deployment").
 
 ## neorc's own address

@@ -185,6 +185,28 @@ def permit(permission: str, resource: str | None = None, *, bound: bool = False)
     return Depends(permitted)
 
 
+async def receiver_decides(principal: Asking) -> Principal:
+    """The dependency of a route whose permission another backend decides.
+
+    It is oneberth's own, for its forwarding component, and no application's:
+    ``compose_app`` accepts it in the place of a ``permit``. The composition
+    checks that a principal is signed in, and the backend that receives the
+    request checks the permission (identity.md, "Between two backends").
+    """
+    return principal
+
+
+def left_to_receiver(dependant: Dependant) -> bool:
+    """Whether a route leaves its permission to the backend it forwards to."""
+    stack = [dependant]
+    while stack:
+        current = stack.pop()
+        if current.call is receiver_decides:
+            return True
+        stack.extend(current.dependencies)
+    return False
+
+
 def permits_of(dependant: Dependant) -> tuple[list[Permit], bool]:
     """The ``permit`` declarations in a route's dependencies, and whether the
     route needs a principal at all."""
