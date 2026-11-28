@@ -45,6 +45,18 @@ A further application adds an icon.
 - The sign-in page stands in place of every page until someone is signed in.
 - The local mode has no sign-in page. The launcher opens the window already signed in.
 
+Two backends answer `GET /auth/session`: `oneberth.web` ([identity.md](identity.md)) and
+`oneberth-access` ([access.md](access.md), "Routes").
+
+- The shell reads either answer into one session. An application gets that session.
+- The session says whether the backend has the account routes. The shell offers the account
+  pages when it has them.
+- `oneberth-access` has no account route. Its menu shows the person's name and email, and
+  sign-out. The address of an account page leads to the last application.
+- The session lists the permissions `oneberth-access` gives. `can(session, resource, action)`
+  tells an application whether the person holds one, and reads `*` as every resource or action.
+- `oneberth.web` lists no permission. An application on that backend reads the roles.
+
 ## A small screen
 
 - The rail becomes a row of icons at the top of the application's drawer.
@@ -60,10 +72,10 @@ A further application adds an icon.
 
 | part | what it does |
 |---|---|
-| the session | asks `GET /auth/session` once, and forgets the user on a 401 |
+| the session | asks `GET /auth/session` once, reads the answer of either backend, and forgets the user on a 401 |
 | the sign-in page | the providers' buttons, the error codes, the return to where the person was |
 | the shell | the rail, the application's area, the routes |
-| the account pages | personal tokens, linked devices and pairing, service tokens, the fresh sign-in |
+| the account pages | personal tokens, linked devices and pairing, service tokens, the fresh sign-in; for a backend with the account routes |
 | the request helper | same-origin requests, JSON writes, the error shape |
 | the tokens | colours, radii and fonts as custom properties |
 

@@ -5,7 +5,8 @@
  * The account button and its menu (shell.md, "The account"): the person's
  * name and email, personal tokens, linked devices, the service tokens for an
  * admin, and sign-out. The local mode has no sign-out: its session lasts
- * until the application stops.
+ * until the application stops. A backend without the account routes gets the
+ * name, the email and sign-out.
  */
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -69,6 +70,7 @@ export function AccountMenu({
 
   if (user === null) return null;
   const name = user.name ?? user.email ?? "Signed in";
+  const pages = accountPages(session);
 
   const leave = async () => {
     if (busy) return;
@@ -111,15 +113,17 @@ export function AccountMenu({
               <span className="oneberth-account-menu-email">{user.email}</span>
             )}
           </div>
-          <ul className="oneberth-account-menu-links">
-            {accountPages(session).map((page) => (
-              <li key={page}>
-                <a href={accountHash(page)} className="oneberth-account-menu-link">
-                  {accountTitle(page)}
-                </a>
-              </li>
-            ))}
-          </ul>
+          {pages.length > 0 && (
+            <ul className="oneberth-account-menu-links">
+              {pages.map((page) => (
+                <li key={page}>
+                  <a href={accountHash(page)} className="oneberth-account-menu-link">
+                    {accountTitle(page)}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           {session.mode === "providers" && (
             <button
               type="button"

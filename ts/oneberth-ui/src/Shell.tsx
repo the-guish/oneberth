@@ -155,8 +155,12 @@ function Frame({
     remember(routeKey(current.name), place.route);
   }, [current, place]);
 
+  // A backend without the account routes has no account page.
+  const account = place.kind === "account" && session.account !== false;
+
   // The home and a sign-in page, once signed in, lead to the last application.
-  const home = place.kind === "home" || place.kind === "sign-in";
+  // So does the address of an account page the backend does not have.
+  const home = place.kind === "home" || place.kind === "sign-in" || (place.kind === "account" && !account);
   useEffect(() => {
     if (!home) return;
     const last = apps.find((app) => app.name === remembered(LAST_APP_KEY)) ?? first;
@@ -194,7 +198,7 @@ function Frame({
             slot={wide ? null : (slots[app.name] ?? null)}
           />
         ))}
-      {place.kind === "account" && <AccountPages session={session} page={place.page} />}
+      {account && <AccountPages session={session} page={place.page} />}
       {place.kind === "app" && current === undefined && (
         <main className="oneberth-missing">
           <p role="alert">{`There is no application named "${place.app}".`}</p>
@@ -211,7 +215,7 @@ function Frame({
   );
 
   const heading =
-    current?.title ?? (place.kind === "account" && place.page !== null ? accountTitle(place.page) : title);
+    current?.title ?? (account && place.page !== null ? accountTitle(place.page) : title);
 
   if (wide) {
     return (

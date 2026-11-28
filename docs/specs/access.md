@@ -196,6 +196,9 @@ async def profile(who: Principal = Depends(signed_in)): ...
 - A route without either is open to everyone.
 - The application checks ownership itself, such as whose order this is. It has the
   principal's `issuer` and `subject` for it.
+- The application decides a permission on one object itself, with the same policy.
+  `access.policy.allows(principal.roles, "orders/42", "write")` asks it about a resource the
+  application names. The policy file then holds a line for that resource.
 
 ## The policy file
 
@@ -417,6 +420,7 @@ They run before routing, so a refused write never reaches a handler.
 - `permissions` lists what the policy file gives the caller, as the file writes it. A `*`
   stands as it is. The interface hides what the caller may not do; the routes still decide.
 - The interface needs no OpenID Connect library.
+- `@oneberth/ui` reads this answer ([shell.md](shell.md), "The account").
 
 ## Local mode
 
@@ -500,6 +504,9 @@ These notes follow Okta's documentation. No test has run against an Okta org yet
   token. `roles_claim` names it.
 - The scope `offline_access` asks for the refresh token. Without it, a session is never rechecked.
 - A service is an API services application with the client credentials grant and a custom scope.
+- A service's token holds no groups. It holds its scopes in `scp` and its client id in `cid`.
+  `roles_claim` names one of them beside `groups`, and the policy file gives that scope or
+  that client id a role: `g, orders.sync, editor`.
 - The issuer is the authorization server's, with no trailing slash.
 
 ### Keycloak
@@ -532,7 +539,8 @@ These notes follow Okta's documentation. No test has run against an Okta org yet
 ## Limits
 
 - A WebSocket connection is not checked. `require` serves HTTP routes.
-- A permission names a resource by a fixed name. A rule about one object stays in the application.
+- `require` names a resource by a fixed name. A rule about one object stays in the
+  application, which asks the policy itself.
 - A bearer is a signed JWT. Opaque tokens and token introspection are out.
 - A bearer stays valid until it expires. Short access-token lifetimes keep that short.
 - One session secret is in use at a time. A new secret signs everybody out.

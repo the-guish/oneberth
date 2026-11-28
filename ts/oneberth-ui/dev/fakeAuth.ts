@@ -16,6 +16,9 @@
  * It is not the backend. Its shapes and codes are those of the `/auth`
  * routes of `oneberth.web`, which are the authority; the browser journey of
  * the Python library runs this package against those routes.
+ *
+ * With `access`, it answers as `oneberth-access` does (access.md, "Routes"):
+ * that library's session, a sign-in, a sign-out, and no other route.
  */
 
 export interface FakeUser {
@@ -32,6 +35,10 @@ export interface FakeOptions {
   roles?: string[];
   /** Whether the browser starts signed in. */
   signedIn?: boolean;
+  /** Answer as `oneberth-access` does, and not as `oneberth.web`. */
+  access?: boolean;
+  /** What the policy file of `oneberth-access` gives the user. */
+  permissions?: { resource: string; action: string }[];
   /** Milliseconds since the epoch; `Date.now` by default. */
   now?: () => number;
 }
@@ -97,6 +104,8 @@ export class FakeAuth {
   user: FakeUser;
   roles: string[];
   signedIn: boolean;
+  readonly access: boolean;
+  permissions: { resource: string; action: string }[];
   /** When the browser's session was signed in, in milliseconds. */
   signedInAt: number;
   tokens: Stored[] = [];
@@ -120,6 +129,8 @@ export class FakeAuth {
     this.user = options.user ?? ADA;
     this.roles = options.roles ?? ["neorc/user", "robinauts/user"];
     this.signedIn = options.signedIn ?? true;
+    this.access = options.access ?? false;
+    this.permissions = options.permissions ?? [];
     this.now = options.now ?? (() => Date.now());
     this.signedInAt = this.now();
   }
@@ -183,6 +194,24 @@ export class FakeAuth {
 
   private sessionBody() {
     const user = this.signedIn ? this.user : null;
+    if (this.access) {
+      return {
+        principal:
+          user === null
+            ? null
+            : {
+                subject: user.id,
+                issuer: "https://idp.example",
+                name: user.name ?? user.id,
+                email: user.email,
+                kind: "person",
+                roles: this.roles,
+              },
+        permissions: user === null ? [] : this.permissions,
+        providers: this.providers.map((one) => ({ ...one, login: `/auth/login/${one.id}` })),
+        local: this.mode === "local",
+      };
+    }
     return {
       mode: this.mode,
       providers: this.providers,
@@ -208,6 +237,7 @@ export class FakeAuth {
 
     if (method === "GET" && parts[1] === "login" && parts.length === 3) {
       if (!this.providers.some((one) => one.id === parts[2])) {
+        if (this.access) return refusal(404, "NoProvider", "No such provider signs people in here.");
         return Response.redirect(new URL("/#/sign-in?error=unknown_provider", url), 303);
       }
       this.signIn();
@@ -215,7 +245,7 @@ export class FakeAuth {
       const safe = target.startsWith("/") && !target.startsWith("//") ? target : "/";
       return Response.redirect(new URL(safe, url), 303);
     }
-    if (method === "GET" && path === "/auth/local") {
+    if (method === "GET" && path === "/auth/local" && !this.access) {
       if (this.mode !== "local") return refusal(404, "NotFound", "The local mode is off.");
       this.signIn();
       return Response.redirect(new URL("/", url), 303);
@@ -235,6 +265,15 @@ export class FakeAuth {
       } catch {
         return refusal(422, "InvalidRequest", "The body is not JSON.");
       }
+    }
+
+    if (this.access) {
+      if (method === "POST" && path === "/auth/logout") {
+        this.signedIn = false;
+        return new Response(null, { status: 204 });
+      }
+      if (!this.signedIn) return refusal(401, "Unauthenticated", "Nobody is signed in.");
+      return refusal(404, "NotFound", "There is no such route.");
     }
 
     if (method === "POST" && path === "/auth/pairings/claim") {

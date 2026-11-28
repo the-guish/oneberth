@@ -8,6 +8,10 @@
  * "nobody is signed in" is an answer. A module-level store holds the answer,
  * and React reads it through `useSyncExternalStore`.
  *
+ * Two backends answer it: `oneberth.web` (identity.md) and `oneberth-access`
+ * (access.md). `sessionOf` puts either answer in the one shape the shell
+ * reads, `Session`.
+ *
  * Two events change it without asking: signing out, and any request answered
  * 401, which forgets the user at once. The sign-in page then stands in place
  * of every page, and keeps the providers of the last answer.
@@ -40,7 +44,13 @@ export interface ServicePrincipal {
 
 export type Principal = UserPrincipal | ServicePrincipal;
 
-/** What `GET /auth/session` answers. */
+/** One thing a principal may do, as the policy file of `oneberth-access` writes it. */
+export interface Permission {
+  resource: string;
+  action: string;
+}
+
+/** The session as the shell reads it, whichever backend answered. */
 export interface Session {
   /** How the deployment signs people in: through providers, or locally. */
   mode: "providers" | "local";
@@ -55,6 +65,59 @@ export interface Session {
    * stands. `null` for everyone else, and absent from an older backend.
    */
   pairing?: { state: "waiting" | "claimed" | "approved" } | null;
+  /**
+   * What the principal may do, as `oneberth-access` lists it. Empty for
+   * `oneberth.web`, which lists none. The store always sets it.
+   */
+  permissions?: Permission[];
+  /**
+   * Whether the backend has the account routes: tokens, devices, pairings
+   * and service tokens. `false` for `oneberth-access`. The store always sets
+   * it; a session without it has them.
+   */
+  account?: boolean;
+}
+
+/** What `oneberth-access` answers (access.md, "Routes"). */
+export interface AccessAnswer {
+  principal: {
+    subject: string;
+    issuer: string;
+    name: string;
+    email: string | null;
+    kind: "person" | "service";
+    roles: string[];
+  } | null;
+  permissions: Permission[];
+  providers: (Provider & { login: string })[];
+  local: boolean;
+}
+
+/**
+ * The answer of either backend, as the shell's `Session`.
+ *
+ * `mode` marks the answer of `oneberth.web`, which has the shape already.
+ * The other answer is `oneberth-access`'s: a person is the shell's user, the
+ * subject is the id, and the roles come out of the principal. Its principal
+ * names an issuer and no provider, so `provider` is empty.
+ */
+export function sessionOf(answer: Session | AccessAnswer): Session {
+  if ("mode" in answer) return { ...answer, permissions: [], account: true };
+  const { principal } = answer;
+  let who: Principal | null = null;
+  if (principal?.kind === "person") {
+    who = { kind: "user", id: principal.subject, name: principal.name, email: principal.email, provider: "" };
+  } else if (principal?.kind === "service") {
+    who = { kind: "service", id: principal.subject, name: principal.name };
+  }
+  return {
+    mode: answer.local ? "local" : "providers",
+    providers: answer.providers.map(({ id, title }) => ({ id, title })),
+    principal: who,
+    roles: principal?.roles ?? [],
+    permissions: answer.permissions,
+    account: false,
+  };
 }
 
 /** The role whose holder manages the service tokens. */
@@ -63,6 +126,22 @@ export const ADMIN_ROLE = "oneberth/admin";
 /** Whether the session's principal holds that role. */
 export function hasRole(session: Session, role: string): boolean {
   return session.roles.includes(role);
+}
+
+/**
+ * Whether the session's principal may take that action on that resource.
+ *
+ * `session.permissions` decides. A `*` in a permission stands for every
+ * resource, or for every action. `oneberth.web` lists no permission, so an
+ * application on that backend gets `false`, and reads `hasRole`. The answer
+ * hides what a person may not do; the backend's routes still decide.
+ */
+export function can(session: Session, resource: string, action: string): boolean {
+  return (session.permissions ?? []).some(
+    (one) =>
+      (one.resource === "*" || one.resource === resource) &&
+      (one.action === "*" || one.action === action),
+  );
 }
 
 /** The person signed in, or `null`. */
@@ -120,7 +199,7 @@ export async function loadSession(): Promise<void> {
     error: null,
   });
   try {
-    const session = await getJson<Session>("/auth/session");
+    const session = sessionOf(await getJson<Session | AccessAnswer>("/auth/session"));
     publish({ status: statusOf(session), session, error: null });
   } catch (failure) {
     publish({
@@ -157,7 +236,7 @@ function forgetUser(): void {
   if (state.session === null || userOf(state.session) === null) return;
   publish({
     status: "signed-out",
-    session: { ...state.session, principal: null, roles: [] },
+    session: { ...state.session, principal: null, roles: [], permissions: [] },
     error: null,
   });
 }

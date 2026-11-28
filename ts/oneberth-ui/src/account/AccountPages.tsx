@@ -4,6 +4,7 @@
 /**
  * The account pages, under `#/account/…`, in the application's area
  * (shell.md, "The account"). An admin also sees the service tokens.
+ * A backend without the account routes has no account page.
  */
 import { accountHash, type AccountPage } from "../routes";
 import { ADMIN_ROLE, hasRole, type Session } from "../session";
@@ -20,6 +21,7 @@ const TITLES: Readonly<Record<AccountPage, string>> = {
 
 /** The account pages this person may open, in the order the menu lists them. */
 export function accountPages(session: Session): AccountPage[] {
+  if (session.account === false) return [];
   return hasRole(session, ADMIN_ROLE) ? ["tokens", "devices", "services"] : ["tokens", "devices"];
 }
 

@@ -20,12 +20,14 @@ export {
 } from "./apps";
 export {
   ADMIN_ROLE,
+  can,
   hasRole,
   loadSession,
   resetSession,
   signOut,
   useSession,
   userOf,
+  type Permission,
   type Principal,
   type Provider,
   type ServicePrincipal,

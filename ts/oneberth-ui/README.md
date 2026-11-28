@@ -4,7 +4,10 @@ oneberth's application shell, as a node package of React components
 ([docs/specs/shell.md](../../docs/specs/shell.md)). It holds the session, the
 sign-in page, the rail of applications, the account pages, the request helper
 and the design tokens. It talks to the `/auth` routes of
-[docs/specs/identity.md](../../docs/specs/identity.md).
+[docs/specs/identity.md](../../docs/specs/identity.md), or to those of
+`oneberth-access` ([docs/specs/access.md](../../docs/specs/access.md)). It
+reads the session of either, and offers the account pages when the backend
+has their routes.
 
 The package ships its TypeScript source. A host's build compiles it, and no
 install script runs. React and React DOM are its peers, at any React 19.
@@ -37,6 +40,8 @@ createRoot(root).render(<Shell apps={apps} title="Robinauts" />);
   `visible` and `session`. A deeper component reads them with `useShellApp()`.
 - The route is what follows `#/<name>` in the hash. An application changes it
   with `navigate`, and links to it with `href`.
+- `can(session, resource, action)` says whether the person holds a permission
+  of `oneberth-access`. It is `false` on `oneberth.web`, which lists none.
 - A hidden application gets `visible: false`. It stops its long polls, and
   reads again once it is shown.
 - `ShellPanel` holds the application's left panel. On a small screen the
@@ -89,7 +94,7 @@ local mode. `ONEBERTH_UI_BACKEND=http://127.0.0.1:8000 npm run dev` sends
 for a browser test (`dev/vitePlugin.ts`).
 
 The tests put the same stand-in in place of `fetch`. They mock nothing of the
-package.
+package. `serve({ access: true })` makes it answer as `oneberth-access` does.
 
 ## Dependencies
 
