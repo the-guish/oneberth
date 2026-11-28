@@ -5,9 +5,13 @@ oneberth is the shared base of [neorc](https://github.com/the-guish/neorc) and
 and roles, the web application, the application shell, the admin scripts and the
 desktop launcher.
 
-It ships two packages:
+It ships three packages:
 
 - `oneberth`, a Python library, under [python/oneberth](python/oneberth);
+- `oneberth-access`, a Python library for FastAPI that stands on its own, under
+  [python/oneberth-access](python/oneberth-access): sign-in on the backend, sessions and
+  roles against an OpenID Connect provider. Its spec is
+  [docs/specs/access.md](docs/specs/access.md);
 - `@oneberth/ui`, a node package of interface components, under [ts](ts).
 
 ## What is built

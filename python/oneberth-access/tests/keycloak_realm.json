@@ -1,0 +1,80 @@
+{
+  "realm": "access",
+  "enabled": true,
+  "groups": [{ "name": "orders-editors" }, { "name": "orders-viewers" }],
+  "roles": { "realm": [{ "name": "orders-readers" }] },
+  "clients": [
+    {
+      "clientId": "orders",
+      "description": "The application's backend: a confidential client that signs people in.",
+      "publicClient": false,
+      "secret": "orders-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8000/auth/callback/keycloak"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "billing",
+      "description": "A service that calls the application as itself.",
+      "publicClient": false,
+      "secret": "billing-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience of the orders API",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "orders-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "alice-password", "temporary": false }],
+      "groups": ["/orders-editors"]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "bob-password", "temporary": false }],
+      "groups": ["/orders-viewers"]
+    },
+    {
+      "username": "service-account-billing",
+      "enabled": true,
+      "serviceAccountClientId": "billing",
+      "realmRoles": ["orders-readers"]
+    }
+  ]
+}

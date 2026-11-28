@@ -1,0 +1,39 @@
+roles,resource,action,allowed
+viewer,orders,read,true
+viewer,orders,write,false
+viewer,invoices,approve,false
+editor,orders,read,true
+editor,orders,write,true
+editor,invoices,approve,false
+lead,orders,read,true
+lead,orders,write,true
+lead,invoices,approve,true
+auditor,invoices,read,true
+auditor,anything,read,true
+auditor,orders,write,false
+operator,jobs,cancel,true
+operator,orders,cancel,false
+admin,anything,at-all,true
+orders-viewers,orders,read,true
+orders-viewers,orders,write,false
+orders-editors,orders,write,true
+/finance/approvers,invoices,approve,true
+Sales (EMEA) Team,orders,read,true
+Sales (EMEA) Team,orders,write,false
+[ext] partners,orders,read,true
+platform-admins,anything,at-all,true
+night-shift,doors,open,true
+day-shift,doors,open,true
+,orders,read,false
+stranger,orders,read,false
+stranger|orders-viewers,orders,read,true
+orders-viewers|orders-editors,orders,write,true
+orders-viewers|stranger,orders,write,false
+VIEWER,orders,read,false
+viewer,Orders,read,false
+viewer,orders,READ,false
+viewer,orders,*,false
+viewer,*,read,false
+*,orders,read,false
+orders,viewer,read,false
+viewer,orders/1,read,false

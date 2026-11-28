@@ -1,0 +1,27 @@
+# The policy of the conformance table. Every implementation reads this file as it is.
+
+# What each role may do.
+p, viewer, orders, read
+p, editor, orders, write
+p, approver, invoices, approve
+p, auditor, *, read
+p, operator, jobs, *
+p, admin, *, *
+
+# A role holds the permissions of the role after it.
+g, editor, viewer
+g, lead, editor
+g, lead, approver
+
+# A group of the identity provider holds a role.
+g, orders-viewers, viewer
+g, orders-editors, editor
+g, /finance/approvers, approver
+g, Sales (EMEA) Team, viewer
+g, [ext] partners, viewer
+g, platform-admins, admin
+
+# A cycle of roles changes no answer.
+g, night-shift, day-shift
+g, day-shift, night-shift
+p, day-shift, doors, open

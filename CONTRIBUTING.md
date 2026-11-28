@@ -12,10 +12,11 @@ are blocked.
 
 ## Repository layout
 
-    python/oneberth/   the oneberth Python library
-    ts/                the node packages, with their own tooling
-    docs/specs/        the specs: the desired state, and the authority
-    scripts/           the checks that are more than one command
+    python/oneberth/          the oneberth Python library
+    python/oneberth-access/   oneberth-access: sign-in and roles against a provider
+    ts/                       the node packages, with their own tooling
+    docs/specs/               the specs: the desired state, and the authority
+    scripts/                  the checks that are more than one command
 
 The Python packages form a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).
 The root `pyproject.toml` holds the ruff, mypy and pytest configuration and the one `uv.lock`.
@@ -89,6 +90,10 @@ They are marked `docker`, and `uv run pytest -m "not docker"` leaves them out.
 They build an image from `python:3.12-slim` once per run, with the checkout
 and its web dependencies, which `uv` gathers on the host. They skip without a
 daemon or `uv`. CI runs them, since its runners have Docker.
+
+The tests of `oneberth-access` against a real Keycloak carry the same mark. They
+start `quay.io/keycloak/keycloak` with the realm of `keycloak_realm.json`, and
+skip without a daemon.
 
 ## Licence headers
 

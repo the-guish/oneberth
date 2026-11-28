@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "oneberth-access"
+dynamic = ["version"]
+description = "Sign-in, sessions and roles for a FastAPI application, against an OpenID Connect provider"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "AUTHORS"]
+authors = [{ name = "The oneberth Authors" }]
+maintainers = [{ name = "Luis Castro", email = "dev@guish.in" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: Session",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+# The provider issues every token, and the package keeps no store. See
+# docs/specs/access.md.
+dependencies = [
+    # The browser's sign-in: discovery, the code flow with PKCE, the ID token,
+    # the refresh.
+    "authlib>=1.9.5",
+    # The session cookie's encryption, and the keys of a bearer's signature.
+    "cryptography>=45",
+    # The dependency `require` and the /auth routes.
+    "fastapi>=0.120",
+    # Authlib's client, and the keys of a bearer's issuer.
+    "httpx2>=2.16",
+    # The roles and permissions of the policy file: Casbin.
+    "pycasbin>=2.8,<3",
+    # The check of a bearer access token.
+    "pyjwt[crypto]>=2.15.1,<3",
+    "starlette>=0.49",
+]
+
+[project.urls]
+Homepage = "https://github.com/the-guish/oneberth"
+Issues = "https://github.com/the-guish/oneberth/issues"
+
+[tool.hatch.version]
+source = "vcs"
+raw-options = { root = "../.." }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oneberth_access"]
