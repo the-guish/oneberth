@@ -42,6 +42,8 @@ class Backend:
     access_or_none: Access | None = None
     providers: Providers | None = None
     health: dict[str, Callable[[], Any]] = field(default_factory=dict)
+    versions: dict[str, str] = field(default_factory=dict)
+    """The version of each component, as ``/health`` states it."""
 
     @property
     def access(self) -> Access:

@@ -7,8 +7,10 @@ An application builds a ``Component`` around a FastAPI router whose routes
 each declare a permission with ``permit``, and take the principal with
 ``Asking``, ``Browsing``, ``FreshBrowsing`` or ``Device``. A backend composes
 components with ``compose_app`` and serves the result with ``serve`` or
-``run``. In the local mode, ``run`` takes the launch secret from standard
-input, or makes one and prints the address that signs the person in.
+``run``. ``forwarding_component`` stands in for an application that another
+backend of the deployment holds. In the local mode, ``run`` takes the launch
+secret from standard input, or makes one and prints the address that signs the
+person in.
 ``oneberth.web.testing`` helps an application's tests do the same.
 """
 
@@ -46,6 +48,7 @@ from oneberth.web._compose import (
     compose_app,
 )
 from oneberth.web._errors import ErrorBody, Refusal
+from oneberth.web._forward import FORWARD_TIMEOUT_SECONDS, forwarding_component
 from oneberth.web._gate import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
 from oneberth.web._qr import qr_svg
 from oneberth.web._server import (
@@ -59,6 +62,7 @@ from oneberth.web._server import (
 
 __all__ = [
     "CONTENT_SECURITY_POLICY",
+    "FORWARD_TIMEOUT_SECONDS",
     "MAX_BODY_BYTES",
     "READY",
     "RESERVED_NAMES",
@@ -88,6 +92,7 @@ __all__ = [
     "check_request",
     "compose_app",
     "device",
+    "forwarding_component",
     "is_local_host",
     "permit",
     "qr_svg",

@@ -87,7 +87,7 @@ That dependency moves to oneberth, and Robinauts' routes gain it.
 | the node packages | none; neorc's interface package is private and exports nothing |
 | the launcher and the window | `cli/lifecycle.py` in Robinauts, for processes alone |
 | the image of the backend | none; the extra workers have images |
-| the forwarding component | none |
+| the forwarding component | built in oneberth: `forwarding_component`, in `oneberth/web/_forward.py`. No backend composes it yet, and neorc's manager does not state its version yet |
 
 ## Moving the code
 

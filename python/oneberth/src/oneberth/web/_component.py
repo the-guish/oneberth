@@ -43,6 +43,7 @@ from typing import Annotated, Any, TypeVar
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.dependencies.models import Dependant
+from starlette.responses import Response
 
 from oneberth.config import Config
 from oneberth.identity import Access, Principal, RoleTable, ServiceTokenCheck
@@ -103,6 +104,10 @@ class Component:
     check_service_token: ServiceTokenCheck | None = None
     """Its own check of a service token of one of its roles, run before
     oneberth creates the token: by an admin, by the launcher or by a script."""
+    document: Callable[[], Awaitable[Response]] | None = None
+    """What answers ``/<name>/openapi.json`` in the place of the document
+    oneberth writes from the routes: the forwarding component gives the other
+    backend's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +188,45 @@ def permit(permission: str, resource: str | None = None, *, bound: bool = False)
 
     setattr(permitted, PERMIT_MARK, declared)
     return Depends(permitted)
+
+
+async def receiver_decides(principal: Asking) -> Principal:
+    """The dependency of a route whose permission another backend decides.
+
+    It is oneberth's own, for its forwarding component, and no application's:
+    ``compose_app`` accepts it in the place of a ``permit`` on a router that
+    ``forwarding_component`` built, and on no other. The composition checks
+    that a principal is signed in, and the backend that receives the request
+    checks the permission (identity.md, "Between two backends").
+    """
+    return principal
+
+
+_FORWARDS = "_oneberth_forwards"
+_BUILT_HERE = object()
+
+
+def forwards(router: APIRouter) -> APIRouter:
+    """Mark ``router`` as the forwarding component's; ``forwarding_component``
+    alone calls this."""
+    setattr(router, _FORWARDS, _BUILT_HERE)
+    return router
+
+
+def is_forwarding(router: APIRouter) -> bool:
+    """Whether ``forwarding_component`` built ``router``."""
+    return getattr(router, _FORWARDS, None) is _BUILT_HERE
+
+
+def left_to_receiver(dependant: Dependant) -> bool:
+    """Whether a route leaves its permission to the backend it forwards to."""
+    stack = [dependant]
+    while stack:
+        current = stack.pop()
+        if current.call is receiver_decides:
+            return True
+        stack.extend(current.dependencies)
+    return False
 
 
 def permits_of(dependant: Dependant) -> tuple[list[Permit], bool]:

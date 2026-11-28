@@ -25,6 +25,7 @@ A component holds:
 - its **name**, such as `neorc` or `robinauts`;
 - its **roles and permissions**, as data ([identity.md](identity.md), "Roles");
 - its **routes**, as a FastAPI router;
+- its **version**, which `/health` states;
 - what it **starts and stops** with the backend, such as its stores or neorc's scheduler.
 
 A route is a FastAPI route. oneberth gives it two things:
@@ -35,6 +36,11 @@ A route is a FastAPI route. oneberth gives it two things:
 
 The resource is a parameter of the route's path, or the resource of the caller's grant.
 A route without a resource serves every resource ([identity.md](identity.md), "Roles").
+
+A route answers with paths of its own addresses, such as `/neorc/runs/7`. It builds no
+address from the `Host` of a request. A component has the same addresses alone, composed
+and forwarded, so a path holds in each. An address that leaves the backend, such as one in
+a message, comes from the backend's `public_url`.
 
 Every route declares a permission. `compose_app` refuses a component that has a route
 without one, and the backend does not start.
@@ -73,7 +79,7 @@ app = compose_app(
 |---|---|
 | `/auth/…` | oneberth |
 | `/ui/` | the built interface |
-| `/health` | oneberth, from every component's state |
+| `/health` | oneberth, from every component's state, with every component's version |
 | `/<name>/…` | the component of that name |
 
 A component has the same addresses alone and composed. neorc's API is at `/neorc/` in
@@ -89,6 +95,9 @@ standalone neorc and in Robinauts.
 
 The forwarding component is oneberth's. It serves `/neorc/` by passing each request to
 another backend ([neorc-in-robinauts.md](neorc-in-robinauts.md), "Forwarded").
+oneberth knows no application. The host gives the forwarding component the application's
+name, its role table, its check of a service token, the address of the other backend and
+the version of the application the host was built for.
 
 ## The interface is composed at build time
 

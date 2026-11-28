@@ -109,6 +109,9 @@ class Rule:
     bound: bool = False
     """Whether the route acts on the resource of the principal's own grant.
     A route that names no resource refuses a bound grant otherwise."""
+    public: bool = False
+    """Whether the address asks for no principal at all, such as a component's
+    OpenAPI document. It stands before the rules its path would meet."""
 
     def matches(self, scope: Scope) -> dict[str, Any] | None:
         """The path parameters of a request this route serves; ``None`` otherwise."""
@@ -215,7 +218,7 @@ class Gate:
                 413, "PayloadTooLarge", f"the body is over {backend.max_body} bytes"
             )
         rule, path_params = self._rule(scope)
-        if rule is None:
+        if rule is None or rule.public:
             return
         if self.served is not None and rule not in self.served:
             raise Refusal(404, "NotFound", "Not Found")
