@@ -16,7 +16,8 @@ achieves. This page says how the two applications do it.
   itself with a secret of its own.
 - A call for a user names that user. The second application takes the name as a claim of
   the calling application.
-- A call for a batch process names no user.
+- A call for a batch process acts as a system user. The system user stands for the
+  calling application: the to-do application sees the batch calls of notes as `notes-app`.
 - Each calling application has its own secret. The second application then tells its
   callers apart, and ends one alone.
 
@@ -25,13 +26,14 @@ achieves. This page says how the two applications do it.
 - The second application gives the calling application a role, in its roles file. The
   role holds the permissions allowed in such a call.
 - A role of a calling application holds few permissions. Changing roles stays out of it.
-- The second application records the calling application and the user of each call.
+- The second application records the calling application and the user of each call. A
+  batch call is recorded under the system user.
 
 ```toml
 # In the roles file of the to-do application.
 [roles.notes-application]
 permissions = ["items:create-for-user"]
-applications = ["notes"]
+applications = ["notes-app"]
 ```
 
 ## The proof of the caller
@@ -57,4 +59,4 @@ applications = ["notes"]
 ## Details likely to change
 
 - The key `applications` of the roles file, and the names of the configuration keys.
-- How a call names its user.
+- How a call names its user, and the name of a system user.
