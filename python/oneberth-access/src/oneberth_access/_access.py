@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Who is asking, the dependencies that need a person signed in or a
-permission, and the /auth routes, with the page helper ``/auth/oneberth.js``.
+permission, the /auth routes, with the page helper ``/auth/oneberth.js``, and
+the calls to other applications.
 
 The backend signs a person in: it is a confidential client of the identity
 provider, on Authlib. The session is read and written through ``Sessions``:
-load, save and end.
+load, save and end. A request with a bearer credential is the call of
+another application, and ``Callers`` says which.
 """
 
 from __future__ import annotations
@@ -16,7 +18,8 @@ import hashlib
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any
 
@@ -27,9 +30,11 @@ from joserfc import jws
 from joserfc.errors import JoseError, UnsupportedAlgorithmError
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from oneberth_access._checks import Refusal, cookie_names, safe_return_to
+from oneberth_access._calls import Callers, SecretCallers, SecretProof
+from oneberth_access._checks import Refusal, bearer_of, cookie_names, safe_return_to
 from oneberth_access._config import Config, icon_type, load_config
 from oneberth_access._cookies import ACCESS_KEY, PENDING_KEY, AccessMiddleware, Seal
+from oneberth_access._errors import ConfigError
 from oneberth_access._principal import Principal
 from oneberth_access._sessions import CookieSessions, Session, Sessions
 
@@ -70,6 +75,9 @@ _CLIENT = "identity_provider"
 """The name of the identity provider's client in Authlib's registry."""
 _PAGE = files("oneberth_access") / "page"
 """The files that the /auth routes serve to the application's page."""
+USER_HEADER = "Oneberth-User"
+"""The header of a call that names its user, by the subject of the identity
+provider."""
 
 
 class Access:
@@ -113,6 +121,7 @@ class Access:
             client_kwargs=client_kwargs,
         )
         self._client: Any = oauth.create_client(_CLIENT)
+        self._callers: Callers = SecretCallers(config.callers)
         self._rechecks: dict[str, asyncio.Task[Session | None]] = {}
         self._recent: dict[str, tuple[float, Session | None]] = {}
         self._unknown_warned: set[str] = set()
@@ -137,13 +146,76 @@ class Access:
         found: Principal | None = request.scope[_PRINCIPAL]
         return found
 
+    @asynccontextmanager
+    async def calling(
+        self, name: str, *, user: Principal | str | None = None
+    ) -> AsyncIterator[httpx2.AsyncClient]:
+        """A client for the application that ``[calls.<name>]`` names. The
+        client proves this application, and names ``user`` when given: a
+        principal or a subject. Without a user, the call acts as this
+        application's system user there::
+
+            async with access.calling("todo", user=who) as todo:
+                await todo.post("/api/items", json={"description": "…"})
+        """
+        call = self.config.calls.get(name)
+        if call is None:
+            raise ConfigError(f"the configuration has no call {name!r}: [calls.{name}]")
+        headers = {}
+        if user is not None:
+            subject = user.subject if isinstance(user, Principal) else user
+            if not isinstance(subject, str) or not subject:
+                raise ValueError("a call names its user by a non-empty subject")
+            headers[USER_HEADER] = subject
+        async with httpx2.AsyncClient(
+            base_url=call.url,
+            auth=SecretProof(call.secret, call.url),
+            headers=headers,
+            timeout=TIMEOUT_SECONDS,
+            transport=self._transport,
+        ) as client:
+            yield client
+
     async def _principal(self, request: Request) -> Principal | None:
+        credential = bearer_of(request.headers.get("authorization"))
+        if credential is not None:
+            return await self._called(request, credential)
         session = await self._session(request)
         if session is None:
             return None
         roles = self.config.roles.roles_of(session["groups"])
         return Principal.of(
             session["claims"], roles, self.config.roles.permissions_of(roles)
+        )
+
+    async def _called(self, request: Request, credential: str) -> Principal | None:
+        """The user of another application's call: the user it names, or its
+        system user. ``None`` when the credential proves no caller."""
+        if not credential:
+            return None
+        application = await self._callers.application_of(credential)
+        if application is None:
+            return None
+        user = request.headers.get(USER_HEADER)
+        if user is not None and not user:
+            return None
+        subject = application if user is None else user
+        roles = self.config.roles.roles_of_application(application)
+        log.info(
+            "call of %s as %s: %s %s",
+            application,
+            subject,
+            request.method,
+            request.url.path,
+        )
+        return Principal(
+            issuer=self.config.identity_provider.issuer,
+            subject=subject,
+            name=subject,
+            email=None,
+            roles=roles,
+            permissions=self.config.roles.permissions_of(roles),
+            application=application,
         )
 
     def _check_known(self, permission: str) -> None:

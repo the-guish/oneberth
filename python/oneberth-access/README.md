@@ -126,11 +126,17 @@ groups = ["todo-users"]          # optional
 [roles.manager]
 permissions = ["all:read"]
 groups = ["todo-managers"]
+
+[roles.notes-application]
+permissions = ["own:add"]
+applications = ["notes-app"]     # optional
 ```
 
 - A permission is an opaque string. The application chooses its form.
 - A group of the identity provider gives each role that lists it. Every signed-in person
   holds the default role.
+- A calling application holds each role that lists it in `applications`. A call holds no
+  default role.
 - A role inherits nothing. An unknown key stops the application, and the error names the
   role.
 - `require` answers 401 to nobody, and 403 to a person whose roles lack the permission.
@@ -138,3 +144,38 @@ groups = ["todo-managers"]
 - `GET /auth/session` lists the roles and the permissions of the person.
 - `oneberth_access.testing` holds a stand-in identity provider for an application's tests.
   `idp.config(public_url, roles=load_roles("roles.toml"))` gives it the roles.
+
+## Calls between applications
+
+An application calls a second application as itself, for a user or for a batch process.
+Each calling application proves itself with a secret of its own.
+
+```toml
+# oneberth.toml of the second application
+[callers.notes-app]
+secret_env = "TODO_CALLER_NOTES_APP_SECRET"
+
+# oneberth.toml of the calling application
+[calls.todo]
+url = "http://localhost:8010"
+secret_env = "NOTES_CALLS_TODO_SECRET"
+```
+
+```python
+async with access.calling("todo", user=who) as todo:  # an httpx2.AsyncClient
+    await todo.post("/api/items", json={"description": "write the compiler"})
+
+async with access.calling("todo") as todo:  # the system user notes-app
+    await todo.post("/api/reminders", json={"description": "Review your notes"})
+```
+
+- A call sends `Authorization: Bearer <secret>`, and `Oneberth-User: <subject>` for a
+  user. A request with `Authorization: Bearer` reads no session cookie.
+- A call for a user acts as that subject. A batch call acts as the system user, named
+  after the caller.
+- `who.application` names the calling application, and is `None` for a person. The
+  package logs one INFO line for each accepted call.
+- A secret that proves no caller gets a 401. A call holds the roles that list its
+  application, and `require` checks them.
+- `transport_to` of `oneberth_access.testing` joins the stand-in identity provider and
+  other applications in one transport. A test then runs two applications in memory.

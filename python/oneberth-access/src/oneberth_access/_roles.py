@@ -13,9 +13,14 @@
     permissions = ["all:read"]
     groups = ["todo-managers"]
 
+    [roles.notes-application]
+    permissions = ["own:add"]
+    applications = ["notes-app"]     # optional
+
 A permission is an opaque string that the application chooses. A group of the
 identity provider gives each role that names it, and every signed-in person
-holds the default role. A role inherits nothing from another.
+holds the default role. A calling application holds each role that lists it,
+and never the default role. A role inherits nothing from another.
 """
 
 from __future__ import annotations
@@ -30,18 +35,20 @@ from typing import Any
 from oneberth_access._errors import ConfigError
 
 _FILE_KEYS = frozenset({"default_role", "roles"})
-_ROLE_KEYS = frozenset({"permissions", "groups"})
+_ROLE_KEYS = frozenset({"permissions", "groups", "applications"})
 """The keys of a role. Each one is a list of non-empty strings, empty when the
 role leaves it out."""
 
 
 @dataclass(frozen=True, slots=True)
 class Role:
-    """One role: what it may do, and the groups that hold it."""
+    """One role: what it may do, and the groups and the calling applications
+    that hold it."""
 
     name: str
     permissions: frozenset[str] = frozenset()
     groups: frozenset[str] = frozenset()
+    applications: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +83,13 @@ class Roles:
         if self.default_role is not None:
             found.add(self.default_role)
         return frozenset(found)
+
+    def roles_of_application(self, application: str) -> frozenset[str]:
+        """The roles that a calling application holds: each role that lists it.
+        The default role is for signed-in people, and a call does not hold it."""
+        return frozenset(
+            role.name for role in self.roles if application in role.applications
+        )
 
     def permissions_of(self, roles: Iterable[str]) -> frozenset[str]:
         """The permissions of these roles together."""
@@ -117,6 +131,7 @@ def read_roles(table: Mapping[str, Any], *, source: str = "the roles") -> Roles:
                 name=name,
                 permissions=_strings(where, entry, "permissions"),
                 groups=_strings(where, entry, "groups"),
+                applications=_strings(where, entry, "applications"),
             )
         )
     default_role = table.get("default_role")

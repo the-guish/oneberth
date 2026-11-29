@@ -36,6 +36,17 @@ class Refusal(Exception):
         return JSONResponse(body, self.status, headers=self.headers)
 
 
+def bearer_of(authorization: str | None) -> str | None:
+    """The credential of an ``Authorization: Bearer`` header, which may be
+    empty; ``None`` without the header, or with another scheme."""
+    if authorization is None:
+        return None
+    scheme, _, credential = authorization.strip().partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return credential.strip()
+
+
 def check_request(
     method: str,
     *,

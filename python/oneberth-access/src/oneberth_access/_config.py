@@ -1,7 +1,8 @@
 # Copyright 2026 The oneberth Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The identity provider an application trusts, its session and its roles."""
+"""The identity provider an application trusts, its session and its roles, the
+applications that call it and the applications it calls."""
 
 from __future__ import annotations
 
@@ -135,6 +136,24 @@ class Application:
 
 
 @dataclass(frozen=True, slots=True)
+class Call:
+    """An application that this one calls, and the secret that proves this one
+    to it."""
+
+    url: str
+    """The origin of the called application, with no path."""
+    secret: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.url, str):
+            raise ConfigError("a call: url is an origin")
+        _checked_url(self.url, "a call's url", path=False)
+        object.__setattr__(self, "url", self.url.rstrip("/").lower())
+        if not isinstance(self.secret, str) or len(self.secret) < MIN_SECRET:
+            raise ConfigError(f"a call's secret has {MIN_SECRET} characters or more")
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     """What an application needs to sign people in and to keep their session."""
 
@@ -152,6 +171,11 @@ class Config:
     shell: str | None = None
     """The origin of the shell that may show the application in a frame."""
     application: Application = field(default_factory=Application)
+    callers: Mapping[str, str] = field(default_factory=dict)
+    """The applications that may call this one: the name of each, which is also
+    the name of its system user, and its secret."""
+    calls: Mapping[str, Call] = field(default_factory=dict)
+    """The applications this one calls, by the name this one gives each."""
 
     def __post_init__(self) -> None:
         _checked_url(self.public_url, "public_url", path=False)
@@ -171,6 +195,24 @@ class Config:
             raise ConfigError("session_hours and recheck_minutes are positive")
         if not isinstance(self.roles, Roles):
             raise ConfigError("the configuration's roles are not a Roles")
+        if not isinstance(self.callers, Mapping) or not isinstance(self.calls, Mapping):
+            raise ConfigError("the configuration: callers and calls are tables")
+        for name, secret in self.callers.items():
+            if not isinstance(name, str) or not name:
+                raise ConfigError("the configuration: a caller has an empty name")
+            if not isinstance(secret, str) or len(secret) < MIN_SECRET:
+                raise ConfigError(
+                    f"the caller {name!r}: its secret has {MIN_SECRET} characters "
+                    "or more"
+                )
+        if len(set(self.callers.values())) != len(self.callers):
+            # The secret tells the callers apart.
+            raise ConfigError("the configuration: two callers share a secret")
+        for name, call in self.calls.items():
+            if not isinstance(name, str) or not name:
+                raise ConfigError("the configuration: a call has an empty name")
+            if not isinstance(call, Call):
+                raise ConfigError(f"the call {name!r} is not a Call")
 
 
 _CONFIG_KEYS = {
@@ -182,7 +224,11 @@ _CONFIG_KEYS = {
     "roles",
     "shell",
     "application",
+    "callers",
+    "calls",
 }
+_CALLER_KEYS = {"secret_env"}
+_CALL_KEYS = {"url", "secret_env"}
 _APPLICATION_KEYS = {"title", "icon"}
 _IDENTITY_PROVIDER_KEYS = {
     "issuer",
@@ -215,6 +261,14 @@ def read_config(
     if not isinstance(scopes, list | tuple):
         raise ConfigError("the identity provider: scopes is a list")
     application = _application(table.get("application", {}), base)
+    callers = {
+        name: _secret(env, entry, "secret_env", f"the caller {name!r}")
+        for name, entry in _tables(table, "callers", _CALLER_KEYS).items()
+    }
+    calls = {
+        name: _call(name, entry, env)
+        for name, entry in _tables(table, "calls", _CALL_KEYS).items()
+    }
     try:
         identity_provider = IdentityProvider(
             issuer=entry.get("issuer", ""),
@@ -232,6 +286,8 @@ def read_config(
             roles=roles,
             shell=table.get("shell"),
             application=application,
+            callers=callers,
+            calls=calls,
         )
     except ConfigError:
         raise
@@ -252,6 +308,30 @@ def _application(entry: object, base: Path) -> Application:
     )
 
 
+def _call(name: str, entry: Mapping[str, Any], environ: Mapping[str, str]) -> Call:
+    """A table under ``calls``. An error names the call."""
+    where = f"the call {name!r}"
+    secret = _secret(environ, entry, "secret_env", where)
+    try:
+        return Call(url=entry.get("url", ""), secret=secret)
+    except ConfigError as error:
+        raise ConfigError(f"{where}: {error}") from None
+
+
+def _tables(
+    table: Mapping[str, Any], key: str, known: set[str]
+) -> dict[str, Mapping[str, Any]]:
+    """The tables under ``table[key]``, by name, each with known keys alone."""
+    entries = table.get(key, {})
+    if not isinstance(entries, Mapping):
+        raise ConfigError(f"the configuration: {key} is a table of tables")
+    for name, entry in entries.items():
+        if not isinstance(entry, Mapping):
+            raise ConfigError(f"the configuration: {key}.{name} is not a table")
+        _no_unknown(f"the configuration: {key}.{name}", entry, known)
+    return dict(entries)
+
+
 def load_config(path: str | os.PathLike[str]) -> Config:
     """A ``Config`` from a TOML file."""
     file = Path(path)
@@ -269,11 +349,16 @@ def _no_unknown(where: str, table: Mapping[str, Any], known: set[str]) -> None:
         raise ConfigError(f"{where}: unknown keys {', '.join(unknown)}")
 
 
-def _secret(environ: Mapping[str, str], table: Mapping[str, Any], key: str) -> str:
+def _secret(
+    environ: Mapping[str, str],
+    table: Mapping[str, Any],
+    key: str,
+    where: str = "the configuration",
+) -> str:
     """The value of the variable that ``table[key]`` names."""
     name = table.get(key)
     if not isinstance(name, str) or not name:
-        raise ConfigError(f"the configuration names no {key}")
+        raise ConfigError(f"{where} names no {key}")
     if not environ.get(name):
         raise ConfigError(f"the variable {name} is not set")
     return environ[name]

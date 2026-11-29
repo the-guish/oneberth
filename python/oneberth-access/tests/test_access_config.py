@@ -13,6 +13,7 @@ import pytest
 from oneberth_access import (
     Access,
     Application,
+    Call,
     Config,
     ConfigError,
     IdentityProvider,
@@ -22,7 +23,13 @@ from oneberth_access import (
 )
 from oneberth_access._checks import cookie_names, safe_return_to
 
-ENV = {"APP_SESSION": "s" * 32, "APP_CLIENT": "client secret"}
+ENV = {
+    "APP_SESSION": "s" * 32,
+    "APP_CLIENT": "client secret",
+    "APP_NOTES": "n" * 32,
+    "APP_MAIL": "m" * 32,
+    "APP_TODO": "t" * 32,
+}
 IDENTITY_PROVIDER: dict[str, Any] = {
     "issuer": "https://example.okta.com/oauth2/aus1",
     "client_id": "0oa1",
@@ -193,6 +200,28 @@ def test_refuses_an_icon_that_is_no_image(tmp_path: Path) -> None:
         read_config(changed(application={"icon": "."}), base=tmp_path, environ=ENV)
 
 
+def test_reads_the_callers_and_the_calls() -> None:
+    table = changed(
+        callers={
+            "notes-app": {"secret_env": "APP_NOTES"},
+            "mail-app": {"secret_env": "APP_MAIL"},
+        },
+        calls={"todo": {"url": "http://LOCALHOST:8010/", "secret_env": "APP_TODO"}},
+    )
+
+    config = read_config(table, environ=ENV)
+
+    assert config.callers == {"notes-app": "n" * 32, "mail-app": "m" * 32}
+    assert config.calls == {"todo": Call(url="http://localhost:8010", secret="t" * 32)}
+
+
+def test_the_callers_and_the_calls_are_optional() -> None:
+    config = read_config(TABLE, environ=ENV)
+
+    assert config.callers == {}
+    assert config.calls == {}
+
+
 def test_refuses_a_file_it_cannot_read(tmp_path: Path) -> None:
     (tmp_path / "broken.toml").write_text("public_url = ")
 
@@ -256,6 +285,77 @@ def test_the_groups_are_found_at_one_path() -> None:
         (idp_changed(issuer=None), "issuer"),
         (idp_changed(groups_claim=["groups"]), "groups_claim is a string"),
         (idp_changed(scopes="openid"), "scopes is a list"),
+        (changed(callers=[]), "callers is a table of tables"),
+        (changed(callers={"notes-app": "APP_NOTES"}), r"callers\.notes-app is not"),
+        (
+            changed(callers={"notes-app": {"secret": "x"}}),
+            r"callers\.notes-app: unknown keys secret",
+        ),
+        (changed(callers={"notes-app": {}}), "caller 'notes-app' names no secret_env"),
+        (
+            changed(callers={"notes-app": {"secret_env": "APP_MISSING"}}),
+            "APP_MISSING is not set",
+        ),
+        (
+            changed(callers={"notes-app": {"secret_env": "APP_SHORT"}}),
+            "caller 'notes-app': its secret has 32 characters",
+        ),
+        (
+            changed(
+                callers={
+                    "notes-app": {"secret_env": "APP_NOTES"},
+                    "mail-app": {"secret_env": "APP_NOTES"},
+                }
+            ),
+            "two callers share a secret",
+        ),
+        (changed(calls={"todo": "http://localhost:8010"}), r"calls\.todo is not"),
+        (
+            changed(calls={"todo": {"url": "http://localhost:8010"}}),
+            "call 'todo' names no secret_env",
+        ),
+        (
+            changed(calls={"todo": {"url": "x", "secret_env": "APP_TODO", "y": 1}}),
+            r"calls\.todo: unknown keys y",
+        ),
+        (
+            changed(calls={"todo": {"secret_env": "APP_TODO"}}),
+            "call 'todo': a call's url '' is not",
+        ),
+        (
+            changed(
+                calls={
+                    "todo": {"url": "http://todo.example.com", "secret_env": "APP_TODO"}
+                }
+            ),
+            "call 'todo': a call's url",
+        ),
+        (
+            changed(
+                calls={
+                    "todo": {
+                        "url": "https://todo.example.com/api",
+                        "secret_env": "APP_TODO",
+                    }
+                }
+            ),
+            "call 'todo': a call's url",
+        ),
+        (
+            changed(calls={"todo": {"url": 7, "secret_env": "APP_TODO"}}),
+            "call 'todo': a call: url is an origin",
+        ),
+        (
+            changed(
+                calls={
+                    "todo": {
+                        "url": "https://todo.example.com",
+                        "secret_env": "APP_SHORT",
+                    }
+                }
+            ),
+            "call 'todo': a call's secret has 32 characters",
+        ),
     ],
 )
 def test_refuses_a_configuration_that_cannot_serve(

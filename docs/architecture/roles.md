@@ -12,17 +12,21 @@ An application has one TOML file for its roles.
 default_role = "user"
 
 [roles.user]
-permissions = ["own:read", "own:write"]
+permissions = ["own:read", "own:add", "own:write"]
 groups = ["todo-users"]
 
 [roles.manager]
 permissions = ["all:read"]
 groups = ["todo-managers"]
+
+[roles.notes-application]
+permissions = ["own:add", "all:remind"]
+applications = ["notes-app"]
 ```
 
 - A permission is an opaque string. The application chooses its form.
-- `permissions` and `groups` are lists of strings. Each one is optional and empty by
-  default.
+- `permissions`, `groups` and `applications` are lists of strings. Each one is optional
+  and empty by default.
 - A role inherits nothing. A person of two roles holds the permissions of both.
 - An unknown key is an error, at the top or inside a role. The error names the file and
   the role.
@@ -37,6 +41,18 @@ groups = ["todo-managers"]
 - A group gives each role that lists it. An operator makes a person a manager through a
   group of the identity provider.
 - `default_role` names a role of the file. Every signed-in person holds it, with no group.
+
+## A calling application holds a role
+
+[Cross-application calls](cross-application-calls.md) says how one application calls
+another.
+
+- `applications` lists the calling applications of a role. A call of `notes-app` holds
+  each role that lists `notes-app`.
+- The default role is for signed-in people. A call holds the roles that list its
+  application alone.
+- A role of a calling application holds few permissions. The role of notes adds an
+  item and changes none.
 
 ## What the session keeps
 

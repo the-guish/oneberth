@@ -18,10 +18,15 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from oneberth_access._checks import check_request, cookie_names
+from oneberth_access._checks import (
+    Refusal,
+    bearer_of,
+    check_request,
+    cookie_names,
+)
 
 if TYPE_CHECKING:
     from oneberth_access._access import Access
@@ -68,7 +73,12 @@ class Seal:
 
 class AccessMiddleware:
     """Plain ASGI: the checks on every request before routing. On the answer,
-    the cookies a handler asked for and who may frame it."""
+    the cookies a handler asked for and who may frame it.
+
+    A request with an ``Authorization: Bearer`` header is another application's
+    call.
+    The call proves its caller before routing, and its cookies are not read.
+    """
 
     def __init__(self, app: ASGIApp, *, access: Access) -> None:
         self.app = app
@@ -83,13 +93,18 @@ class AccessMiddleware:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
+        call = bearer_of(headers.get("authorization")) is not None
         refusal = check_request(
             scope["method"],
             origin=headers.get("origin"),
             fetch_site=headers.get("sec-fetch-site"),
-            cookie=self.session in HTTPConnection(scope).cookies,
+            cookie=not call and self.session in HTTPConnection(scope).cookies,
             public_url=self.access.config.public_url,
         )
+        if call and await self.access.principal_of(Request(scope)) is None:
+            refusal = Refusal(
+                401, "Unauthenticated", "the call proves no calling application"
+            )
         pending: Pending = {}
 
         async def send_with_headers(message: Message) -> None:

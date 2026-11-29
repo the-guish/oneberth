@@ -100,6 +100,42 @@ def test_a_role_inherits_nothing(roles: Roles) -> None:
     assert roles.permissions_of(["manager"]) == {"all:read"}
 
 
+def test_a_calling_application_holds_each_role_that_lists_it() -> None:
+    roles = read_roles(
+        {
+            "default_role": "user",
+            "roles": {
+                "user": {"permissions": ["own:read", "own:add", "own:write"]},
+                "notes-application": {
+                    "permissions": ["own:add"],
+                    "applications": ["notes-app"],
+                },
+                "reminder": {
+                    "permissions": ["all:remind"],
+                    "groups": ["staff"],
+                    "applications": ["notes-app", "mail-app"],
+                },
+            },
+        }
+    )
+
+    assert roles.roles_of_application("notes-app") == {
+        "notes-application",
+        "reminder",
+    }
+    assert roles.roles_of_application("mail-app") == {"reminder"}
+    assert roles.roles_of_application("other-app") == frozenset()
+    assert roles.roles_of(["staff"]) == {"user", "reminder"}
+    assert (
+        Role(
+            "notes-application",
+            frozenset({"own:add"}),
+            applications=frozenset({"notes-app"}),
+        )
+        in roles.roles
+    )
+
+
 def test_the_named_groups_are_those_that_give_a_role(roles: Roles) -> None:
     named = roles.named_groups(["todo-users", "audit", "Everyone", "other-app"])
 
@@ -137,6 +173,14 @@ def test_roles_are_a_hashable_value(roles: Roles) -> None:
         (
             {"roles": {"user": {"groups": [7]}}},
             "role 'user': groups is a list of non-empty strings",
+        ),
+        (
+            {"roles": {"user": {"applications": "notes-app"}}},
+            "role 'user': applications is a list of non-empty strings",
+        ),
+        (
+            {"roles": {"user": {"applications": [""]}}},
+            "role 'user': applications is a list of non-empty strings",
         ),
         (
             {"default_role": "admin", "roles": {"user": {}}},
