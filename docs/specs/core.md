@@ -35,7 +35,7 @@ way to move between applications.
 
 - An application imports the utilities it needs from oneberth, in its own code.
 - An application starts standalone.
-- An operator can start one more web applications as independent processes. Then it can start a shell provided by oneberth, with a list of addresses of the applications to compose. The shell provides the icon
+- An operator can start one or more web applications as independent processes. Then they can start a shell provided by oneberth, with a list of addresses of the applications to compose. The shell provides the icon
   rail and the navigation paths. Each application continues to be fully operative without the shell.
 - The shell imports nothing of the applications. The shell is a navigation convenience.
 
