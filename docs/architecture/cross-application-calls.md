@@ -56,6 +56,14 @@ applications = ["notes-app"]
   exchange). A compromised application then acts for its signed-in users alone. It needs
   more of the identity provider, and it serves no batch process either.
 
+## Code to start from, for a token as the proof
+
+- An earlier package checked a bearer token of the identity provider by its signature.
+  oneberth-access leaves that code out.
+- The code is in
+  [`_tokens.py` of commit 2006fb5](https://github.com/the-guish/oneberth/blob/2006fb5aadf834f4aba8d66ba9d2a85d58ef58b3/python/oneberth-access/src/oneberth_access/_tokens.py),
+  the head of pull request 13.
+
 ## Details likely to change
 
 - The key `applications` of the roles file, and the names of the configuration keys.
