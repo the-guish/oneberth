@@ -21,9 +21,9 @@ log = logging.getLogger("oneberth_access")
 
 Session = dict[str, Any]
 """``claims``: what the session keeps of the ID token. ``groups``: the groups
-of the ID token. ``refresh``: the refresh token, or ``None``. ``checked``: when
-the identity provider last confirmed the session. ``end``: when the session
-ends, whatever the identity provider says."""
+of the ID token that the roles file names. ``refresh``: the refresh token, or
+``None``. ``checked``: when the identity provider last confirmed the session.
+``end``: when the session ends, whatever the identity provider says."""
 
 _KIND = "session"
 _SAME_SITE = "Strict"

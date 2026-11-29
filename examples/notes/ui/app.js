@@ -36,13 +36,13 @@ function button(text, onClick) {
   return node;
 }
 
-const who = await session();
-if (who.principal === null) {
+const { principal } = await session();
+if (principal === null) {
   root.append(el("h1", {}, "Notes"), button("Sign in", signIn));
 } else {
-  root.append(el("header", {}, el("h1", {}, "My notes"), el("span", {}, who.principal.name), button("Sign out", signOut)));
+  root.append(el("header", {}, el("h1", {}, "My notes"), el("span", {}, principal.name), button("Sign out", signOut)));
   await mine();
-  if (who.permissions.includes("all:read")) await manager();
+  if (principal.permissions.includes("all:read")) await manager();
 }
 
 async function mine() {
@@ -62,7 +62,18 @@ async function mine() {
       await call("DELETE", `/api/notes/${note.id}`);
       await refresh();
     });
-    return el("li", {}, el("span", { className: "text" }, note.content), remove);
+    // The notes application calls the to-do application for this user.
+    const toDo = button("Make it a to-do", async () => {
+      toDo.disabled = true;
+      try {
+        await call("POST", `/api/notes/${note.id}/to-do`);
+        toDo.textContent = "In the to-do list";
+      } catch (error) {
+        toDo.disabled = false;
+        throw error;
+      }
+    });
+    return el("li", {}, el("span", { className: "text" }, note.content), toDo, remove);
   }
 
   form.addEventListener("submit", async (event) => {

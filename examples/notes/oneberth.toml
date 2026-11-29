@@ -7,14 +7,18 @@
 public_url = "http://localhost:8020"
 session_secret_env = "NOTES_SESSION_SECRET"
 
-# The shell that may show this application in a frame. Without the line, no
-# page frames the application.
+# The roles, the permissions of each and the groups that hold each: a path
+# relative to this file.
+roles = "roles.toml"
+
+# The origin of the shell that may show this application in a frame.
 shell = "http://localhost:8000"
 
-# What the shell's rail shows for this application.
-[application]
-title = "Notes"
-icon = "ui/icon.svg"
+# The applications this one calls. The key is this application's own name
+# for the one it calls.
+[calls.todo]
+url = "http://localhost:8010"
+secret_env = "NOTES_CALLS_TODO_SECRET"
 
 # Okta or Keycloak: moving from one to the other changes this table alone.
 [identity_provider]
@@ -22,3 +26,9 @@ issuer = "http://localhost:8080/realms/examples"
 client_id = "notes"
 client_secret_env = "NOTES_CLIENT_SECRET"
 groups_claim = "groups"
+
+# What the application says of itself to the shell: a title, and an icon
+# relative to this file.
+[application]
+title = "Notes"
+icon = "ui/icon.svg"

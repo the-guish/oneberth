@@ -7,14 +7,17 @@
 public_url = "http://localhost:8010"
 session_secret_env = "TODO_SESSION_SECRET"
 
-# The shell that may show this application in a frame. Without the line, no
-# page frames the application.
+# The roles, the permissions of each and the groups that hold each: a path
+# relative to this file.
+roles = "roles.toml"
+
+# The origin of the shell that may show this application in a frame.
 shell = "http://localhost:8000"
 
-# What the shell's rail shows for this application.
-[application]
-title = "To-do"
-icon = "ui/icon.svg"
+# The applications that call this one. The key names the application, and
+# also the system user of its batch calls.
+[callers.notes-app]
+secret_env = "TODO_CALLER_NOTES_APP_SECRET"
 
 # Okta or Keycloak: moving from one to the other changes this table alone.
 [identity_provider]
@@ -22,3 +25,9 @@ issuer = "http://localhost:8080/realms/examples"
 client_id = "todo"
 client_secret_env = "TODO_CLIENT_SECRET"
 groups_claim = "groups"
+
+# What the application says of itself to the shell: a title, and an icon
+# relative to this file.
+[application]
+title = "To-do"
+icon = "ui/icon.svg"

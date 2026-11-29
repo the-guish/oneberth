@@ -36,13 +36,13 @@ function button(text, onClick) {
   return node;
 }
 
-const who = await session();
-if (who.principal === null) {
+const { principal } = await session();
+if (principal === null) {
   root.append(el("h1", {}, "To-do"), button("Sign in", signIn));
 } else {
-  root.append(el("header", {}, el("h1", {}, "My to-do list"), el("span", {}, who.principal.name), button("Sign out", signOut)));
+  root.append(el("header", {}, el("h1", {}, "My to-do list"), el("span", {}, principal.name), button("Sign out", signOut)));
   await mine();
-  if (who.permissions.includes("all:read")) await manager();
+  if (principal.permissions.includes("all:read")) await manager();
 }
 
 async function mine() {
@@ -80,6 +80,15 @@ async function mine() {
   });
 
   await refresh();
+
+  // The shell hides this frame while another application shows, and that
+  // application may add an item meanwhile. The list loads again when the page
+  // comes back into view.
+  let inView = true;
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && !inView) refresh();
+    inView = entry.isIntersecting;
+  }).observe(document.documentElement);
 }
 
 async function manager() {

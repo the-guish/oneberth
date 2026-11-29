@@ -32,7 +32,7 @@ achieves. This page says how the two applications do it.
 ```toml
 # In the roles file of the to-do application.
 [roles.notes-application]
-permissions = ["items:create-for-user"]
+permissions = ["own:add", "all:remind"]
 applications = ["notes-app"]
 ```
 
@@ -64,7 +64,106 @@ applications = ["notes-app"]
   [`_tokens.py` of commit 2006fb5](https://github.com/the-guish/oneberth/blob/2006fb5aadf834f4aba8d66ba9d2a85d58ef58b3/python/oneberth-access/src/oneberth_access/_tokens.py),
   the head of pull request 13.
 
-## Details likely to change
+## What the package builds
 
-- The key `applications` of the roles file, and the names of the configuration keys.
-- How a call names its user, and the name of a system user.
+### The keys of the second application
+
+```toml
+# In oneberth.toml of the to-do application.
+[callers.notes-app]
+secret_env = "TODO_CALLER_NOTES_APP_SECRET"
+```
+
+- Each table under `callers` is a calling application. Its key names the application
+  and its system user.
+- A secret of a caller has 32 characters or more. Two callers of one secret are an
+  error.
+- A role names its calling applications in the key `applications`.
+  [Roles](roles.md#a-calling-application-holds-a-role) has the rules.
+
+### The keys of the calling application
+
+```toml
+# In oneberth.toml of the notes application.
+[calls.todo]
+url = "http://localhost:8010"
+secret_env = "NOTES_CALLS_TODO_SECRET"
+```
+
+- Each table under `calls` is an application to call. Its key is the calling
+  application's own name for it.
+- `url` is an origin, with the rules of `public_url`.
+- The variable of `[calls.todo]` holds the secret of `[callers.notes-app]`.
+
+### The two headers
+
+- A call sends `Authorization: Bearer <secret>`. A call for a user also sends
+  `Oneberth-User: <subject>`.
+- The subject is the `sub` claim of the identity provider. Both applications use one
+  identity provider, and a subject names one person in both.
+
+### Who is asking
+
+- A request with `Authorization: Bearer` is a call. The application reads no session
+  cookie for it.
+- An `Authorization` header of another scheme is no call. A proxy may add one to the
+  requests of a browser, and the session serves them as ever.
+- The secret is compared in constant time with the secret of every caller. A call that
+  proves no caller gets a 401 `Unauthenticated`, on every route.
+- A browser sends an `Authorization` header to another origin only when that origin
+  allows it. A write by a call then needs no `Origin` header.
+
+| `Principal` | a call for a user | a batch call |
+| --- | --- | --- |
+| `subject` | the subject of `Oneberth-User` | the caller's name, such as `notes-app` |
+| `name` | the subject | the caller's name |
+| `issuer` | the configured issuer | the configured issuer |
+| `email` | `None` | `None` |
+| `application` | the caller's name | the caller's name |
+
+- A call brings the subject of its user alone. `name` then holds the subject.
+- `roles` holds each role that lists the caller. `permissions` holds the permissions of
+  those roles.
+- `application` is `None` for a person's session. An application reads it to tell a
+  call from a person.
+- `require` and `signed_in` read the principal alone. They work on a call unchanged.
+
+### The record of a call
+
+```text
+call of notes-app as 6f1c…: POST /api/items
+```
+
+- The package logs one INFO line for each accepted call, on the logger
+  `oneberth_access`. The line names the caller, the user or the system user, the method
+  and the path.
+- An application reads `who.application` for records of its own.
+
+### `access.calling`
+
+```python
+async with access.calling("todo", user=who) as todo:
+    answer = await todo.post("/api/items", json={"description": note.content})
+
+async with access.calling("todo") as todo:
+    await todo.post("/api/reminders", json={"description": "Review your notes"})
+```
+
+- `calling` gives an `httpx2.AsyncClient`. The client has the `base_url` of the call, a
+  timeout of five seconds and the proof.
+- `user` is a `Principal` or a subject. A call without a user acts as the system user.
+- An unknown name raises a `ConfigError`. The error names the missing table.
+- The proof goes to the origin of the call alone. A request to another origin raises an
+  error before it leaves.
+- The `transport` of `Access` carries the calls too. `transport_to` of
+  `oneberth_access.testing` joins several places in one transport, and a test runs two
+  applications in memory.
+
+### The seam on each side
+
+- The second application asks `Callers` which application a credential proves.
+  `SecretCallers` answers from the configured secrets.
+- The calling application proves itself with an `httpx2.Auth`. `SecretProof` sends the
+  secret.
+- A token of an identity provider replaces both. Its `Auth` sends the token, and a
+  check of its signature answers `Callers`.

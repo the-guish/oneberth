@@ -7,10 +7,13 @@ A user reads and changes their own items. A manager picks a user and reads
 that user's items. The application stands alone: ``python -m todo``, from
 ``examples/``.
 
-oneberth gives it three things. ``Access`` signs people in with the identity
+The notes application calls this one, as ``notes-app``. It adds an item for
+the user of a note, and a reminder for every user. The role
+``notes-application`` of ``roles.toml`` says what such a call may do.
+
+oneberth gives it two things. ``Access`` signs people in with the identity
 provider that ``oneberth.toml`` names, and reads the roles of ``roles.toml``.
-``require`` names the permission a route needs. ``/auth/oneberth.js`` gives
-the page the session and the sign-in.
+``require`` names the permission a route needs.
 """
 
 from __future__ import annotations
@@ -25,18 +28,17 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from oneberth import Access, Principal, require
+from oneberth_access import Access, Principal, require
 from todo._store import Item, TodoStore
 
 HERE = Path(__file__).parent
 
-access = Access.from_files(HERE / "oneberth.toml", roles=HERE / "roles.toml")
-store = TodoStore(HERE / "data" / "todo.db")
-
 # The permissions of roles.toml.
 OwnReader = Annotated[Principal, Depends(require("own:read"))]
+OwnAdder = Annotated[Principal, Depends(require("own:add"))]
 OwnWriter = Annotated[Principal, Depends(require("own:write"))]
 AllReader = Annotated[Principal, Depends(require("all:read"))]
+AllReminder = Annotated[Principal, Depends(require("all:remind"))]
 
 
 class ItemView(BaseModel):
@@ -62,62 +64,73 @@ class UserView(BaseModel):
     name: str
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    (HERE / "data").mkdir(exist_ok=True)
-    store.open()
-    try:
-        yield
-    finally:
-        store.close()
+class Reminded(BaseModel):
+    added: int
 
 
-app = FastAPI(title="To-do", lifespan=lifespan)
-# The /auth routes, the session cookie and the checks on a request.
-access.install(app)
+def create_app(access: Access, store: TodoStore) -> FastAPI:
+    """The application, on the sign-in of ``access`` and the items of ``store``."""
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        store.open()
+        try:
+            yield
+        finally:
+            store.close()
 
-@app.get("/api/items")
-async def my_items(who: OwnReader) -> list[ItemView]:
-    items = await asyncio.to_thread(store.of, who.subject)
-    return [_view(item) for item in items]
+    app = FastAPI(title="To-do", lifespan=lifespan)
+    # The /auth routes, the session cookie and the checks on a request.
+    access.install(app)
 
+    @app.get("/api/items")
+    async def my_items(who: OwnReader) -> list[ItemView]:
+        items = await asyncio.to_thread(store.of, who.subject)
+        return [_view(item) for item in items]
 
-@app.post("/api/items", status_code=201)
-async def add_item(body: NewItem, who: OwnWriter) -> ItemView:
-    await asyncio.to_thread(store.remember, who.subject, who.name)
-    added = await asyncio.to_thread(store.add, who.subject, body.description)
-    return _view(added)
+    @app.post("/api/items", status_code=201)
+    async def add_item(body: NewItem, who: OwnAdder) -> ItemView:
+        # A call of another application names its user by the subject alone. The
+        # name a person goes by comes from their own sign-in.
+        await asyncio.to_thread(
+            store.remember, who.subject, who.name, replace=who.application is None
+        )
+        added = await asyncio.to_thread(store.add, who.subject, body.description)
+        return _view(added)
 
+    @app.put("/api/items/{item_id}/done")
+    async def set_done(item_id: int, body: Done, who: OwnWriter) -> Done:
+        # oneberth checked the permission. Whose item this is, is checked here.
+        found = await asyncio.to_thread(store.set_done, who.subject, item_id, body.done)
+        if not found:
+            raise HTTPException(404, f"you have no item {item_id}")
+        return body
 
-@app.put("/api/items/{item_id}/done")
-async def set_done(item_id: int, body: Done, who: OwnWriter) -> Done:
-    # oneberth checked the permission. Whose item this is, is checked here.
-    found = await asyncio.to_thread(store.set_done, who.subject, item_id, body.done)
-    if not found:
-        raise HTTPException(404, f"you have no item {item_id}")
-    return body
+    @app.delete("/api/items/{item_id}", status_code=204)
+    async def delete_item(item_id: int, who: OwnWriter) -> None:
+        found = await asyncio.to_thread(store.delete, who.subject, item_id)
+        if not found:
+            raise HTTPException(404, f"you have no item {item_id}")
 
+    @app.post("/api/reminders", status_code=201)
+    async def remind(body: NewItem, who: AllReminder) -> Reminded:
+        """An item for every user the application knows: a batch process of the
+        notes application."""
+        added = await asyncio.to_thread(store.add_for_everyone, body.description)
+        return Reminded(added=added)
 
-@app.delete("/api/items/{item_id}", status_code=204)
-async def delete_item(item_id: int, who: OwnWriter) -> None:
-    found = await asyncio.to_thread(store.delete, who.subject, item_id)
-    if not found:
-        raise HTTPException(404, f"you have no item {item_id}")
+    @app.get("/api/users")
+    async def users(who: AllReader) -> list[UserView]:
+        """The users a manager picks from: everyone with an item."""
+        found = await asyncio.to_thread(store.users)
+        return [UserView(id=user, name=name) for user, name in found]
 
+    @app.get("/api/users/{user_id}/items")
+    async def items_of(user_id: str, who: AllReader) -> list[ItemView]:
+        items = await asyncio.to_thread(store.of, user_id)
+        return [_view(item) for item in items]
 
-@app.get("/api/users")
-async def users(who: AllReader) -> list[UserView]:
-    """The users a manager picks from: everyone with an item."""
-    found = await asyncio.to_thread(store.users)
-    return [UserView(id=user, name=name) for user, name in found]
-
-
-@app.get("/api/users/{user_id}/items")
-async def items_of(user_id: str, who: AllReader) -> list[ItemView]:
-    items = await asyncio.to_thread(store.of, user_id)
-    return [_view(item) for item in items]
-
-
-# The page, which is the application's own. After the routes, which come first.
-app.mount("/", StaticFiles(directory=HERE / "ui", html=True))
+    # The page, which is the application's own. After the routes, which come
+    # first.
+    app.mount("/", StaticFiles(directory=HERE / "ui", html=True))
+    return app

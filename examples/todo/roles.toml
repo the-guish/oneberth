@@ -2,12 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The roles of the to-do application: what each may do, and the groups of
-# the identity provider that hold each.
+# the identity provider or the calling applications that hold each.
 
 [roles.user]
-permissions = ["own:read", "own:write"]
+permissions = ["own:read", "own:add", "own:write"]
 groups = ["todo-users"]
 
 [roles.manager]
 permissions = ["all:read"]
 groups = ["todo-managers"]
+
+# The calls of the notes application: an item for the user of a note, and a
+# reminder for every user. Its secret is in [callers.notes-app] of
+# oneberth.toml.
+[roles.notes-application]
+permissions = ["own:add", "all:remind"]
+applications = ["notes-app"]

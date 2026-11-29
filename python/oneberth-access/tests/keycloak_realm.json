@@ -1,7 +1,7 @@
 {
   "realm": "access",
   "enabled": true,
-  "groups": [{ "name": "orders-editors" }, { "name": "orders-viewers" }],
+  "groups": [{ "name": "orders-editors" }, { "name": "orders-viewers" }, { "name": "newsletter" }],
   "clients": [
     {
       "clientId": "orders",
@@ -37,7 +37,7 @@
       "firstName": "Alice",
       "lastName": "Example",
       "credentials": [{ "type": "password", "value": "alice-password", "temporary": false }],
-      "groups": ["/orders-editors"]
+      "groups": ["/orders-editors", "/newsletter"]
     },
     {
       "username": "bob",

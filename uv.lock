@@ -17,7 +17,7 @@ members = [
 dev = [
     { name = "mypy", specifier = ">=2" },
     { name = "oneberth", extras = ["postgres", "providers", "web"], editable = "python/oneberth" },
-    { name = "oneberth-access", editable = "python/oneberth-access" },
+    { name = "oneberth-access", extras = ["shell"], editable = "python/oneberth-access" },
     { name = "playwright", specifier = ">=1.50" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-asyncio", specifier = ">=1.3" },
@@ -825,6 +825,11 @@ dependencies = [
     { name = "starlette" },
 ]
 
+[package.optional-dependencies]
+shell = [
+    { name = "uvicorn" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "authlib", specifier = ">=1.9.5" },
@@ -833,7 +838,9 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.16" },
     { name = "joserfc", specifier = ">=1.8" },
     { name = "starlette", specifier = ">=0.49" },
+    { name = "uvicorn", marker = "extra == 'shell'", specifier = ">=0.38" },
 ]
+provides-extras = ["shell"]
 
 [[package]]
 name = "opentelemetry-api"

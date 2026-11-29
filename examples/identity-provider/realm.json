@@ -9,9 +9,6 @@
       "name": "todo-managers"
     },
     {
-      "name": "notes-users"
-    },
-    {
       "name": "notes-managers"
     }
   ],
@@ -90,7 +87,6 @@
       ],
       "groups": [
         "/todo-users",
-        "/notes-users",
         "/todo-managers",
         "/notes-managers"
       ]
@@ -110,8 +106,7 @@
         }
       ],
       "groups": [
-        "/todo-users",
-        "/notes-users"
+        "/todo-users"
       ]
     },
     {
@@ -129,8 +124,7 @@
         }
       ],
       "groups": [
-        "/todo-users",
-        "/notes-users"
+        "/todo-users"
       ]
     }
   ]

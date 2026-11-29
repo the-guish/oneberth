@@ -18,10 +18,15 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from oneberth_access._checks import check_request, cookie_names
+from oneberth_access._checks import (
+    Refusal,
+    bearer_of,
+    check_request,
+    cookie_names,
+)
 
 if TYPE_CHECKING:
     from oneberth_access._access import Access
@@ -67,43 +72,59 @@ class Seal:
 
 
 class AccessMiddleware:
-    """Plain ASGI: the checks on every request before routing, and the cookies
-    a handler asked for on the answer."""
+    """Plain ASGI: the checks on every request before routing. On the answer,
+    the cookies a handler asked for and who may frame it.
+
+    A request with an ``Authorization: Bearer`` header is another application's
+    call.
+    The call proves its caller before routing, and its cookies are not read.
+    """
 
     def __init__(self, app: ASGIApp, *, access: Access) -> None:
         self.app = app
         self.access = access
         self.session, self.login, self.secure = cookie_names(access.config.public_url)
+        shell = access.config.shell
+        self.framing = "frame-ancestors " + (shell or "'none'")
+        """Who may show the application in a frame: the shell alone, or nobody."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
+        call = bearer_of(headers.get("authorization")) is not None
         refusal = check_request(
             scope["method"],
             origin=headers.get("origin"),
             fetch_site=headers.get("sec-fetch-site"),
-            cookie=self.session in HTTPConnection(scope).cookies,
+            cookie=not call and self.session in HTTPConnection(scope).cookies,
             public_url=self.access.config.public_url,
         )
-        if refusal is not None:
-            await refusal.response()(scope, receive, send)
-            return
+        if call and await self.access.principal_of(Request(scope)) is None:
+            refusal = Refusal(
+                401, "Unauthenticated", "the call proves no calling application"
+            )
         pending: Pending = {}
-        scope[ACCESS_KEY] = self.access
-        scope[PENDING_KEY] = pending
 
-        async def send_with_cookies(message: Message) -> None:
-            if message["type"] == "http.response.start" and pending:
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
                 answer = MutableHeaders(scope=message)
+                # A header of its own: the application's own policy applies
+                # beside it.
+                answer.append("content-security-policy", self.framing)
                 for name, (value, seconds, same_site) in pending.items():
                     answer.append(
                         "set-cookie", self._cookie(name, value, seconds, same_site)
                     )
             await send(message)
 
-        await self.app(scope, receive, send_with_cookies)
+        if refusal is not None:
+            await refusal.response()(scope, receive, send_with_headers)
+            return
+        scope[ACCESS_KEY] = self.access
+        scope[PENDING_KEY] = pending
+        await self.app(scope, receive, send_with_headers)
 
     def _cookie(self, name: str, value: str, seconds: int, same_site: str) -> str:
         parts = [f"{name}={value}", "Path=/", "HttpOnly", f"SameSite={same_site}"]

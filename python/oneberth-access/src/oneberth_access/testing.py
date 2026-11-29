@@ -8,10 +8,18 @@ endpoint for codes and refresh tokens, and revocation. Its ID tokens are real
 JWTs, signed with an RSA key it generates::
 
     idp = StandInIdentityProvider()
-    access = Access(idp.config(PUBLIC_URL), transport=idp.transport)
+    roles = load_roles("roles.toml")
+    access = Access(idp.config(PUBLIC_URL, roles=roles), transport=idp.transport)
     access.install(app)
     client = TestClient(app, base_url=PUBLIC_URL)
     sign_in(client, idp, groups=["orders-editors"])
+
+``transport_to`` joins several places into one transport, so that an
+application's calls reach a second application in memory::
+
+    transport = transport_to(
+        {idp.issuer: idp.transport, TODO_URL: httpx2.ASGITransport(todo_app)}
+    )
 """
 
 from __future__ import annotations
@@ -29,7 +37,9 @@ from joserfc import jwt
 from joserfc.jwk import RSAKey
 from starlette.testclient import TestClient
 
+from oneberth_access._calls import origin_of
 from oneberth_access._config import Config, IdentityProvider
+from oneberth_access._roles import Roles
 
 
 class StandInIdentityProvider:
@@ -64,11 +74,16 @@ class StandInIdentityProvider:
         self._codes: dict[str, tuple[str, str, dict[str, Any]]] = {}
         self._sessions: dict[str, dict[str, Any]] = {}
 
-    def config(self, public_url: str, **settings: Any) -> Config:
+    def config(
+        self, public_url: str, *, roles: Roles | None = None, **settings: Any
+    ) -> Config:
+        """A configuration that trusts this identity provider, with ``roles``
+        and any other setting of ``Config``."""
         return Config(
             public_url=public_url,
             identity_provider=self.identity_provider,
             session_secret=secrets.token_urlsafe(32),
+            roles=Roles() if roles is None else roles,
             **settings,
         )
 
@@ -194,6 +209,28 @@ class StandInIdentityProvider:
             kept = {k: v for k, v in person.items() if k != "nonce"}
             self._sessions[answer["refresh_token"]] = kept
         return httpx2.Response(200, json=answer)
+
+
+def transport_to(
+    places: Mapping[str, httpx2.AsyncBaseTransport],
+) -> httpx2.AsyncBaseTransport:
+    """One transport that sends each request to the place of its origin. A key
+    is a URL, and its origin alone counts. A request to another origin fails
+    as an address out of reach."""
+    return _ByOrigin({origin_of(url): place for url, place in places.items()})
+
+
+class _ByOrigin(httpx2.AsyncBaseTransport):
+    def __init__(self, places: Mapping[str, httpx2.AsyncBaseTransport]) -> None:
+        self._places = dict(places)
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        place = self._places.get(origin_of(str(request.url)))
+        if place is None:
+            raise httpx2.ConnectError(
+                f"no place for {request.url.host} in the test", request=request
+            )
+        return await place.handle_async_request(request)
 
 
 def sign_in(

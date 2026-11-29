@@ -5,8 +5,9 @@
 ``keycloak_realm.json``.
 
 A person signs in at Keycloak's own page, the session is checked with
-Keycloak's token endpoint, and a sign-out reaches its revocation endpoint. The
-tests are marked ``docker``, and skip without a daemon.
+Keycloak's token endpoint, and a sign-out reaches its revocation endpoint. A
+group of Keycloak gives a role, and the role a permission. The tests are marked
+``docker``, and skip without a daemon.
 """
 
 from __future__ import annotations
@@ -26,7 +27,15 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from oneberth_access import Access, Config, IdentityProvider, Principal, signed_in
+from oneberth_access import (
+    Access,
+    Config,
+    IdentityProvider,
+    Principal,
+    read_roles,
+    require,
+    signed_in,
+)
 
 pytestmark = pytest.mark.docker
 
@@ -36,6 +45,17 @@ PUBLIC_URL = "http://localhost:8000"
 SESSION = "oneberth_access_8000"
 ORIGIN = {"Origin": PUBLIC_URL}
 START_SECONDS = 180
+ROLES = read_roles(
+    {
+        "roles": {
+            "editor": {
+                "permissions": ["orders:read", "orders:write"],
+                "groups": ["orders-editors"],
+            },
+            "viewer": {"permissions": ["orders:read"], "groups": ["orders-viewers"]},
+        }
+    }
+)
 
 
 def docker_running() -> bool:
@@ -105,6 +125,7 @@ class Site:
                 public_url=PUBLIC_URL,
                 identity_provider=identity_provider,
                 session_secret="s" * 32,
+                roles=ROLES,
             ),
             clock=lambda: time.time() + self.ahead,
         )
@@ -121,7 +142,13 @@ class Site:
 
         @self.app.get("/me")
         async def me(who: Annotated[Principal, Depends(signed_in)]) -> Any:
-            return {"name": who.name, "groups": sorted(who.groups)}
+            return {"name": who.name, "roles": sorted(who.roles)}
+
+        @self.app.get("/drafts")
+        async def drafts(
+            who: Annotated[Principal, Depends(require("orders:write"))],
+        ) -> Any:
+            return {"by": who.name}
 
         self.browser = TestClient(self.app, base_url=PUBLIC_URL)
 
@@ -163,13 +190,28 @@ def test_a_person_signs_in_at_keycloaks_page(site: Site) -> None:
     }
 
 
-def test_the_groups_of_keycloak_reach_the_principal(site: Site) -> None:
+def test_the_groups_of_keycloak_give_the_roles(site: Site) -> None:
     site.sign_in("bob", "bob-password")
 
     assert site.browser.get("/me").json() == {
         "name": "Bob Example",
-        "groups": ["orders-viewers"],
+        "roles": ["viewer"],
     }
+
+
+def test_a_person_of_the_group_holds_the_permission(site: Site) -> None:
+    site.sign_in("alice", "alice-password")
+
+    assert site.browser.get("/drafts").json() == {"by": "Alice Example"}
+
+
+def test_a_person_of_another_group_is_refused_the_permission(site: Site) -> None:
+    site.sign_in("bob", "bob-password")
+
+    answer = site.browser.get("/drafts")
+
+    assert answer.status_code == 403
+    assert answer.json()["error"] == "Forbidden"
 
 
 def test_a_wrong_password_is_no_sign_in(site: Site) -> None:
@@ -186,7 +228,7 @@ def test_an_aged_session_is_checked_with_keycloak(site: Site) -> None:
     site.ahead += 6 * 60
     answer = site.browser.get("/me")
 
-    assert answer.json()["groups"] == ["orders-editors"]
+    assert answer.json()["roles"] == ["editor"]
     assert SESSION in answer.headers["set-cookie"]
     assert site.browser.cookies[SESSION] != before
 
