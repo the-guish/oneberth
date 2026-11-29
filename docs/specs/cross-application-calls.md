@@ -1,8 +1,6 @@
 # Cross-application calls
 
 An application calls a second application. This spec says what such a call achieves.
-[docs/architecture/cross-application-calls.md](../architecture/cross-application-calls.md)
-says how.
 
 ## For a user
 
