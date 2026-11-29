@@ -5,6 +5,9 @@
 oneberth is a library for web applications. It gives them sign-in, roles and a shared
 way to move between applications.
 
+- The design follows the recommendations and best practices of the IETF, OWASP and the
+  OpenID Foundation.
+
 ## Responsibilities
 
 ### Sign-in with OpenID Connect
@@ -32,8 +35,8 @@ way to move between applications.
 
 - An application imports the utilities it needs from oneberth, in its own code.
 - An application starts standalone.
-- An operator can start one more web application, the shell. The shell provides the icon
-  rail and the navigation paths.
+- An operator can start one or more web applications as independent processes. Then they can start a shell provided by oneberth, with a list of addresses of the applications to compose. The shell provides the icon
+  rail and the navigation paths. Each application continues to be fully operative without the shell.
 - The shell imports nothing of the applications. The shell is a navigation convenience.
 
 
