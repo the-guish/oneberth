@@ -18,7 +18,19 @@ way to move between applications.
 - oneberth implements role-based access control. Each application defines its own roles
   and permissions.
 - An application has a single TOML file for them. The file holds the roles, the
-  permissions of each role and the people who hold each role.
+  permissions of each role and the groups that hold each role.
+- The identity provider says which groups a person is in. An operator gives a person a
+  role through a group of the identity provider.
+
+### API tokens
+
+- A service sends an access token of the identity provider. An application checks the
+  token's signature against the keys of the identity provider.
+
+### No store
+
+- oneberth keeps no data of its own. An application needs a configuration file and its
+  roles file.
 
 ### The icon rail
 
@@ -38,4 +50,4 @@ way to move between applications.
 
 This features are planned for the future but they are not required or supported in code at this moment.
 
-- Facilitate apps to emit and validate API tokens.
+- A personal token that a person makes for a script.
