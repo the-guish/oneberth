@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS notes (
     content TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS notes_of_user ON notes (user_id);
+CREATE TABLE IF NOT EXISTS users (
+    user_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
 """
 
 
@@ -75,7 +79,19 @@ class NotesStore:
         )
         return gone.rowcount == 1
 
-    def users(self) -> list[str]:
-        """Every user with at least one note."""
-        rows = self._run("SELECT DISTINCT user_id FROM notes ORDER BY user_id")
-        return [user for (user,) in rows.fetchall()]
+    def remember(self, user_id: str, name: str) -> None:
+        """Keep the name a user goes by, for a manager to pick them by."""
+        self._run(
+            "INSERT INTO users (user_id, name) VALUES (?, ?) "
+            "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name",
+            user_id,
+            name,
+        )
+
+    def users(self) -> list[tuple[str, str]]:
+        """Every user with at least one note: their id and their name."""
+        rows = self._run(
+            "SELECT user_id, name FROM users WHERE user_id IN "
+            "(SELECT user_id FROM notes) ORDER BY name"
+        )
+        return [(user, name) for user, name in rows.fetchall()]
