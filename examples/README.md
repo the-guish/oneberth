@@ -3,11 +3,10 @@
 Two small applications on oneberth, and a shell that shows both.
 
 These examples are written for the oneberth of [docs/specs](../docs/specs/README.md).
-The backends run today, on the package [`oneberth-access`](../python/oneberth-access):
-the sign-in, the session, the roles and the API of each application.
+The applications run today, on the package [`oneberth-access`](../python/oneberth-access):
+the sign-in, the session, the roles, the API and the page of each application.
 
-- The pages wait for the next step. A page imports `/auth/oneberth.js`, which oneberth
-  does not serve yet.
+- A page imports `/auth/oneberth.js`, the page helper of `oneberth-access`.
 - The shell waits for a later step. `composed/` says what it will read.
 
 | folder | what it is | address |
@@ -16,7 +15,7 @@ the sign-in, the session, the roles and the API of each application.
 | [todo](todo) | a to-do list per user: `user_id`, `description`, `done` | `http://localhost:8010` |
 | [notes](notes) | the notes of each user: `user_id`, `content` | `http://localhost:8020` |
 | [composed](composed) | the shell: an icon rail over both applications (later) | `http://localhost:8000` |
-| [tests](tests) | the tests of both backends, in memory | |
+| [tests](tests) | the tests of both backends in memory, and a browser journey | |
 
 Each application has two roles. A `user` reads and changes their own rows. A
 `manager` picks a user and reads that user's rows.
@@ -54,10 +53,13 @@ The identity provider has three people. A password is the user name.
 | Grace Hopper | `grace` | `todo-users` |
 | Alan Turing | `alan` | `todo-users` |
 
-The API shows the roles until the pages run. Sign in as Grace at
-`http://localhost:8010/auth/login`, then open `/auth/session` and `/api/items`. Sign in as
-Ada in another browser profile, and open `/api/users`. The tests of `tests/` drive the
-whole API.
+Open `http://localhost:8010`, sign in as Grace and add a few items. Sign in as Ada in
+another browser profile, and pick Grace under "As a manager". The tests of `tests/` drive
+the whole API.
+
+The browser journey of `tests/` signs Grace in on the to-do page, at a Keycloak in Docker.
+`uv run pytest examples/tests -m docker` runs it, and `ONEBERTH_TEST_CHROMIUM` names a
+Chromium when Playwright has none of its own.
 
 ## What an application writes
 
@@ -80,18 +82,17 @@ whole API.
 - **Tests.** `oneberth_access.testing` signs people in through a stand-in identity
   provider. `create_app` takes the configuration and the store, so a test builds the
   application in memory.
-- **The page** (next step). The page imports `/auth/oneberth.js`. `session()` will say who
-  is signed in and what they may do. `signIn()` will open the new window when the page is
-  in the shell's frame.
+- **The page.** The page imports `/auth/oneberth.js`. `session()` says who is signed in
+  and what they may do. `signIn()` opens a new window when the page is in the shell's
+  frame.
 - **The shell** (later). `composed/` holds one TOML file and no code. The shell will ask
   each application for its title and its icon.
 
 ## What the examples ask of oneberth
 
-The pages and the shell use names that oneberth does not have yet. Writing oneberth
+The shell uses names that oneberth does not have yet. Writing oneberth
 settles each one.
 
-- The functions of `/auth/oneberth.js`.
 - `python -m oneberth.shell`, the keys of `shell.toml`, and the address where an
   application states its title and its icon.
 - The keys of `oneberth.toml` that name the shell and the application's title and icon.

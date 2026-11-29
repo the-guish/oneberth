@@ -36,13 +36,13 @@ function button(text, onClick) {
   return node;
 }
 
-const who = await session();
-if (who.principal === null) {
+const { principal } = await session();
+if (principal === null) {
   root.append(el("h1", {}, "Notes"), button("Sign in", signIn));
 } else {
-  root.append(el("header", {}, el("h1", {}, "My notes"), el("span", {}, who.principal.name), button("Sign out", signOut)));
+  root.append(el("header", {}, el("h1", {}, "My notes"), el("span", {}, principal.name), button("Sign out", signOut)));
   await mine();
-  if (who.permissions.includes("all:read")) await manager();
+  if (principal.permissions.includes("all:read")) await manager();
 }
 
 async function mine() {
