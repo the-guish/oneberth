@@ -3,6 +3,8 @@
 
 """Start the to-do application alone: ``python -m todo``, from ``examples/``."""
 
+import logging
+
 import uvicorn
 
 from oneberth_access import Access
@@ -10,6 +12,8 @@ from todo._store import TodoStore
 from todo.app import HERE, create_app
 
 if __name__ == "__main__":
+    # oneberth_access logs each call of another application at INFO.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     (HERE / "data").mkdir(exist_ok=True)
     app = create_app(
         Access.from_file(HERE / "oneberth.toml"),

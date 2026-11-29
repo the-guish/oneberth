@@ -7,6 +7,10 @@ A user reads and changes their own items. A manager picks a user and reads
 that user's items. The application stands alone: ``python -m todo``, from
 ``examples/``.
 
+The notes application calls this one, as ``notes-app``. It adds an item for
+the user of a note, and a reminder for every user. The role
+``notes-application`` of ``roles.toml`` says what such a call may do.
+
 oneberth gives it two things. ``Access`` signs people in with the identity
 provider that ``oneberth.toml`` names, and reads the roles of ``roles.toml``.
 ``require`` names the permission a route needs.
@@ -31,8 +35,10 @@ HERE = Path(__file__).parent
 
 # The permissions of roles.toml.
 OwnReader = Annotated[Principal, Depends(require("own:read"))]
+OwnAdder = Annotated[Principal, Depends(require("own:add"))]
 OwnWriter = Annotated[Principal, Depends(require("own:write"))]
 AllReader = Annotated[Principal, Depends(require("all:read"))]
+AllReminder = Annotated[Principal, Depends(require("all:remind"))]
 
 
 class ItemView(BaseModel):
@@ -58,6 +64,10 @@ class UserView(BaseModel):
     name: str
 
 
+class Reminded(BaseModel):
+    added: int
+
+
 def create_app(access: Access, store: TodoStore) -> FastAPI:
     """The application, on the sign-in of ``access`` and the items of ``store``."""
 
@@ -79,8 +89,12 @@ def create_app(access: Access, store: TodoStore) -> FastAPI:
         return [_view(item) for item in items]
 
     @app.post("/api/items", status_code=201)
-    async def add_item(body: NewItem, who: OwnWriter) -> ItemView:
-        await asyncio.to_thread(store.remember, who.subject, who.name)
+    async def add_item(body: NewItem, who: OwnAdder) -> ItemView:
+        # A call of another application names its user by the subject alone. The
+        # name a person goes by comes from their own sign-in.
+        await asyncio.to_thread(
+            store.remember, who.subject, who.name, replace=who.application is None
+        )
         added = await asyncio.to_thread(store.add, who.subject, body.description)
         return _view(added)
 
@@ -97,6 +111,13 @@ def create_app(access: Access, store: TodoStore) -> FastAPI:
         found = await asyncio.to_thread(store.delete, who.subject, item_id)
         if not found:
             raise HTTPException(404, f"you have no item {item_id}")
+
+    @app.post("/api/reminders", status_code=201)
+    async def remind(body: NewItem, who: AllReminder) -> Reminded:
+        """An item for every user the application knows: a batch process of the
+        notes application."""
+        added = await asyncio.to_thread(store.add_for_everyone, body.description)
+        return Reminded(added=added)
 
     @app.get("/api/users")
     async def users(who: AllReader) -> list[UserView]:

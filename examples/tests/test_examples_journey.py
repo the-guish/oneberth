@@ -13,7 +13,8 @@ a temporary directory. The shell runs at ``http://localhost:8000``, on
 
 On the to-do page alone, Grace signs in at Keycloak's own page, adds an item
 and signs out. In the shell, she signs in to each application from a new
-window, and moves between them on the rail.
+window, and moves between them on the rail. She makes a note a to-do, and
+notes calls to-do for her, over the network.
 
 The tests are marked ``docker``. They skip without a Docker daemon or without a
 Chromium. ``ONEBERTH_TEST_CHROMIUM`` names a Chromium to use when Playwright's
@@ -280,13 +281,19 @@ def test_grace_moves_between_the_applications_of_the_shell(
     expect(notes_frame.get_by_role("heading", name="My notes")).to_be_visible()
     notes_frame.get_by_placeholder("Write a note").fill("a bug is a moth")
     notes_frame.get_by_role("button", name="Add").click()
-    expect(notes_frame.locator("li", has_text="a bug is a moth")).to_be_visible()
+    note = notes_frame.locator("li", has_text="a bug is a moth")
+    expect(note).to_be_visible()
 
-    # Back to to-do: the same frame, as Grace left it.
+    # Notes calls to-do for Grace, and the note becomes an item of hers.
+    note.get_by_role("button", name="Make it a to-do").click()
+    expect(note.get_by_role("button", name="In the to-do list")).to_be_disabled()
+
+    # Back to to-do: the same frame, and its list loads again in view.
     to_do_icon.click()
 
     expect(page).to_have_url(f"{shell}/to-do")
     expect(to_do.locator("li", has_text="write the compiler")).to_be_visible()
+    expect(to_do.locator("li", has_text="a bug is a moth")).to_be_visible()
     expect(page.locator('iframe[title="Notes"]')).to_be_hidden()
     expect(page.locator("iframe")).to_have_count(2)
 

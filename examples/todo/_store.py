@@ -94,14 +94,23 @@ class TodoStore:
         )
         return gone.rowcount == 1
 
-    def remember(self, user_id: str, name: str) -> None:
-        """Keep the name a user goes by, for a manager to pick them by."""
+    def remember(self, user_id: str, name: str, *, replace: bool = True) -> None:
+        """Keep the name a user goes by, for a manager to pick them by. Without
+        ``replace``, a name kept before stays."""
         self._run(
-            "INSERT INTO users (user_id, name) VALUES (?, ?) "
-            "ON CONFLICT (user_id) DO UPDATE SET name = excluded.name",
+            "INSERT INTO users (user_id, name) VALUES (?, ?) ON CONFLICT (user_id) "
+            + ("DO UPDATE SET name = excluded.name" if replace else "DO NOTHING"),
             user_id,
             name,
         )
+
+    def add_for_everyone(self, description: str) -> int:
+        """Add an item for every user the store knows; how many were added."""
+        added = self._run(
+            "INSERT INTO items (user_id, description) SELECT user_id, ? FROM users",
+            description,
+        )
+        return added.rowcount
 
     def users(self) -> list[tuple[str, str]]:
         """Every user with at least one item: their id and their name."""

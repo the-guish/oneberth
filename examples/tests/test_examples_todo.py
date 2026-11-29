@@ -106,5 +106,6 @@ def test_nobody_signed_in_gets_401(todo: Todo) -> None:
         ("DELETE", "/api/items/1"),
         ("GET", "/api/users"),
         ("GET", "/api/users/grace/items"),
+        ("POST", "/api/reminders"),
     ]:
         assert nobody.request(method, path).status_code == 401, path

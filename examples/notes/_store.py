@@ -72,6 +72,15 @@ class NotesStore:
         ).fetchall()
         return [Note(id, user, content) for id, user, content in rows]
 
+    def get(self, user_id: str, note_id: int) -> Note | None:
+        """The note of ``user_id`` with that id; ``None`` for none."""
+        row = self._run(
+            "SELECT id, user_id, content FROM notes WHERE id = ? AND user_id = ?",
+            note_id,
+            user_id,
+        ).fetchone()
+        return None if row is None else Note(*row)
+
     def delete(self, user_id: str, note_id: int) -> bool:
         """Whether ``user_id`` had that note; it is then gone."""
         gone = self._run(

@@ -17,8 +17,9 @@ sign-in, the session, the roles, the API and the page of each application, and t
 | [composed](composed) | the shell: an icon rail over both applications | `http://localhost:8000` |
 | [tests](tests) | the tests of both backends in memory, and a browser journey | |
 
-Each application has two roles. A `user` reads and changes their own rows. A
-`manager` picks a user and reads that user's rows.
+Each application has two roles for people. A `user` reads and changes their own rows. A
+`manager` picks a user and reads that user's rows. To-do has a third role, for the calls
+of notes.
 
 The two applications give a role in two ways.
 
@@ -46,6 +47,37 @@ Each one is a process of its own, started from `examples/`:
 - All four addresses are on `localhost`, which a browser treats as one site. The browser
   then keeps each application's session in the shell's frames.
 
+## Notes calls to-do
+
+Notes calls to-do in two ways. Both need to-do running at `http://localhost:8010`.
+
+- **For a user.** Each note has a "Make it a to-do" button. Notes then calls to-do's
+  `POST /api/items` for the signed-in person, and the note becomes an item of that
+  person.
+- **For a batch process.** `uv run python -m notes.remind`, from `examples/` with the
+  secrets of `demo.env`, calls to-do's `POST /api/reminders`. To-do adds "Review your
+  notes" for every user it knows. The command runs no server and holds no session.
+
+The keys of the call are in four files.
+
+| file | key | what it holds |
+|---|---|---|
+| `notes/oneberth.toml` | `[calls.todo]` | the address of to-do, and the variable of the secret |
+| `todo/oneberth.toml` | `[callers.notes-app]` | the variable of the same secret |
+| `todo/roles.toml` | `[roles.notes-application]` | what a call of `notes-app` may do |
+| `demo.env` | `NOTES_CALLS_TODO_SECRET`, `TODO_CALLER_NOTES_APP_SECRET` | one secret, under both names |
+
+- A call of notes holds fewer permissions than a person. The role `notes-application`
+  holds `own:add` and `all:remind`, and the role `user` holds `own:read`, `own:add` and
+  `own:write`.
+- `own:add` adds an item. A call of notes reads, changes and deletes no item.
+- `all:remind` sends the reminders. `notes-application` alone holds it, and a person
+  gets a 403.
+- To-do logs one line for each call of notes, with the user. The batch calls show the
+  system user `notes-app`.
+- The to-do page loads its list again when its frame comes back into view. An item made
+  from a note then shows in the shell.
+
 ## The people
 
 The identity provider has three people. A password is the user name.
@@ -62,7 +94,7 @@ the whole API.
 
 The browser journeys of `tests/` run at a Keycloak in Docker. One signs Grace in on the
 to-do page alone. The other signs her in to both applications in the shell, and moves
-between them on the rail. `uv run pytest examples/tests -m docker` runs both, and
+between them on the rail. She makes a note a to-do, and finds the item in to-do. `uv run pytest examples/tests -m docker` runs both, and
 `ONEBERTH_TEST_CHROMIUM` names a Chromium when Playwright has none of its own.
 
 ## What an application writes

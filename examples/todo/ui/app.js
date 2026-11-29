@@ -80,6 +80,15 @@ async function mine() {
   });
 
   await refresh();
+
+  // The shell hides this frame while another application shows, and that
+  // application may add an item meanwhile. The list loads again when the page
+  // comes back into view.
+  let inView = true;
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && !inView) refresh();
+    inView = entry.isIntersecting;
+  }).observe(document.documentElement);
 }
 
 async function manager() {

@@ -14,6 +14,12 @@ roles = "roles.toml"
 # The origin of the shell that may show this application in a frame.
 shell = "http://localhost:8000"
 
+# The applications this one calls. The key is this application's own name
+# for the one it calls.
+[calls.todo]
+url = "http://localhost:8010"
+secret_env = "NOTES_CALLS_TODO_SECRET"
+
 # Okta or Keycloak: moving from one to the other changes this table alone.
 [identity_provider]
 issuer = "http://localhost:8080/realms/examples"
