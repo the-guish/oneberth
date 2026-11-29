@@ -32,3 +32,10 @@ way to move between applications.
 - An operator can start one more web application, the shell. The shell provides the icon
   rail and the navigation paths.
 - The shell imports nothing of the applications. The shell is a navigation convenience.
+
+
+## Planned
+
+This features are planned for the future but they are not required or supported in code at this moment.
+
+- Facilitate apps to emit and validate API tokens.
