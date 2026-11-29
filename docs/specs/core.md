@@ -5,6 +5,9 @@
 oneberth is a library for web applications. It gives them sign-in, roles and a shared
 way to move between applications.
 
+- The design follows the recommendations and best practices of the IETF, OWASP and the
+  OpenID Foundation ([references](../architecture/references.md)).
+
 ## Responsibilities
 
 ### Sign-in with OpenID Connect
