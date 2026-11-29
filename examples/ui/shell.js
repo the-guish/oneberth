@@ -1,9 +1,10 @@
 // Copyright 2026 The oneberth Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The page: who is signed in, and one tab per application. `apps.json` names
-// the applications of this backend, and each is a module that exports `title`
-// and `mount(root, session)`.
+// The frame a host draws its applications in: who is signed in, and one tab
+// per application. A host's `main.js` imports its applications and gives them
+// to `shell`. An application is a module that exports `title` and
+// `mount(root, session)`. The shell imports no application.
 
 import { call, el } from "./lib.js";
 
@@ -22,14 +23,12 @@ function signIn(session) {
   );
 }
 
-async function main() {
+async function draw(apps) {
   const session = await call("GET", "/auth/session");
   if (session.principal === null) {
     root.replaceChildren(el("h1", {}, "oneberth example"), signIn(session));
     return;
   }
-  const names = await call("GET", "./apps.json");
-  const apps = await Promise.all(names.map((name) => import(`./${name}.js`)));
   const area = el("main");
   const tabs = apps.map((app) => el("button", { type: "button" }, app.title));
   const areas = apps.map(() => null);
@@ -65,6 +64,8 @@ async function main() {
   choose(0);
 }
 
-main().catch((failure) => {
-  root.replaceChildren(el("p", { className: "failure" }, failure.message));
-});
+export function shell(apps) {
+  draw(apps).catch((failure) => {
+    root.replaceChildren(el("p", { className: "failure" }, failure.message));
+  });
+}

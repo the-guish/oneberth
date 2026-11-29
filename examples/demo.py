@@ -13,8 +13,8 @@ port. It signs people in one of two ways:
 - With ``--local``, in oneberth's local mode. The one person at the machine
   signs in with a ticket and holds every role.
 
-The interface is plain files, with no build: the page of ``ui/`` and one
-module per application, from that application's own ``ui/``.
+The interface is plain files, with no build. Each backend has its own page
+in its ``ui/``, and ``ui/`` here holds the library the pages share.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ import asyncio
 import contextlib
 import dataclasses
 import html
-import json
 import shutil
 from collections.abc import Callable, Generator, Sequence
 from pathlib import Path
@@ -114,14 +113,17 @@ def _chooser(asked: dict[str, list[str]]) -> str:
     )
 
 
-def interface_of(apps: Sequence[str], into: Path) -> Path:
-    """The interface of ``apps``, gathered in ``into``: the shared page, each
-    application's module, and ``apps.json``, which names the modules."""
+def interface_of(host: str, apps: Sequence[str], into: Path) -> Path:
+    """The interface of the backend ``host``, gathered in ``into``.
+
+    It holds the shared library of ``ui/``, the module of each of ``apps``,
+    and the host's own page: its ``index.html`` and its ``main.js``, which
+    imports those modules. The host's files come last, over an application's.
+    """
     shutil.rmtree(into, ignore_errors=True)
     shutil.copytree(EXAMPLES / "ui", into)
-    for app in apps:
-        shutil.copytree(EXAMPLES / app / "ui", into, dirs_exist_ok=True)
-    (into / "apps.json").write_text(json.dumps(list(apps)))
+    for folder in (*apps, host):
+        shutil.copytree(EXAMPLES / folder / "ui", into, dirs_exist_ok=True)
     return into
 
 
@@ -177,7 +179,7 @@ def start(
     data_dir: Path = args.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
     apps = components(data_dir)
-    interface = interface_of([app.name for app in apps], data_dir / "ui")
+    interface = interface_of(name, [app.name for app in apps], data_dir / "ui")
 
     if args.local:
         app = compose_app(

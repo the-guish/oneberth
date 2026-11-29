@@ -61,8 +61,10 @@ another, and pick Grace under "As a manager".
 - The sign-in is `oneberth.web.testing`'s stand-in provider. A deployment names
   Google or Okta in its configuration instead.
 - The interface is plain JavaScript modules without a build, not `@oneberth/ui`'s
-  shell. `demo.interface_of` gathers the shared page of [ui](ui) and each
-  application's module into one directory, which stands for the build of a host.
+  shell. Each backend has its own page, `ui/index.html` and `ui/main.js`, which
+  imports its applications. [ui](ui) holds what the pages share: the frame, the
+  helpers and the styles. `demo.interface_of` gathers them into one directory,
+  which stands for the build of a host.
 - A manager picks among the users who have a row. oneberth's store lists no users.
 
 ## Tests

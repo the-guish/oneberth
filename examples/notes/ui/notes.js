@@ -42,8 +42,10 @@ export async function mount(root, session) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    await call("POST", "/notes/notes", { content: content.value });
+    // Emptied before the answer, so that what is typed meanwhile stays.
+    const written = content.value;
     content.value = "";
+    await call("POST", "/notes/notes", { content: written });
     await refresh();
   });
 

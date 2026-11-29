@@ -135,7 +135,7 @@ async def test_notes_alone_keep_each_user_to_their_notes(tmp_path: Path) -> None
 
 async def test_composed_serves_both_to_one_user(tmp_path: Path) -> None:
     components = [new_todo_webapp(tmp_path), new_notes_webapp(tmp_path)]
-    interface = interface_of(["todo", "notes"], tmp_path / "ui")
+    interface = interface_of("composed", ["todo", "notes"], tmp_path / "ui")
     async with _backend("composed", components, interface) as person:
         ada, grace = person("ada"), person("grace")
         await grace.post("/todo/items", json={"description": "write COBOL"})
@@ -158,9 +158,11 @@ async def test_composed_serves_both_to_one_user(tmp_path: Path) -> None:
             "content"
         ] == "a bug is a moth"
 
-        # The interface holds the page, each application's module, and their names.
-        assert (await grace.get("/ui/apps.json")).json() == ["todo", "notes"]
-        for file in ("", "main.js", "lib.js", "todo.js", "notes.js"):
+        # The interface holds composed's own page, over each application's.
+        page = await grace.get("/ui/main.js")
+        assert 'from "./todo.js"' in page.text
+        assert 'from "./notes.js"' in page.text
+        for file in ("", "shell.js", "lib.js", "page.css", "todo.js", "notes.js"):
             assert (await grace.get(f"/ui/{file}")).status_code == 200, file
 
 
