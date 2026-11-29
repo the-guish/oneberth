@@ -33,6 +33,26 @@ async def reports(who: Annotated[Principal, Depends(require("all:read"))]) -> st
 and `POST /auth/logout`. The identity provider sends the browser back to
 `{public_url}/auth/callback`.
 
+## The page helper
+
+`install` also serves `GET /auth/oneberth.js`, an ES module for the application's page.
+
+```js
+import { session, signIn, signOut } from "/auth/oneberth.js";
+
+const { principal } = await session(); // null, or { name, roles, permissions, … }
+button.addEventListener("click", signIn);
+```
+
+- `session()` gives the JSON of `GET /auth/session`. `signOut()` ends the session and
+  reloads the page.
+- `signIn()` runs in a click handler. In a window of its own, the page goes to the
+  identity provider and comes back.
+- An identity provider refuses to show its page in a frame. In a frame, `signIn()` opens
+  a new window, and the frame reloads when the sign-in ends.
+- The new window ends at `GET /auth/signed-in`, which tells the frame and closes itself.
+  The page loads its script from `GET /auth/signed-in.js`, with no inline script.
+
 ## The configuration file
 
 ```toml

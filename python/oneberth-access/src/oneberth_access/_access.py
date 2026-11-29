@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Who is asking, the dependencies that need a person signed in or a
-permission, and the /auth routes.
+permission, and the /auth routes, with the page helper ``/auth/oneberth.js``.
 
 The backend signs a person in: it is a confidential client of the identity
 provider, on Authlib. The session is read and written through ``Sessions``:
@@ -17,6 +17,7 @@ import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from importlib.resources import files
 from typing import Any
 
 import httpx2
@@ -67,6 +68,8 @@ _TRANSIENT = frozenset({"server_error", "temporarily_unavailable"})
 _PRINCIPAL = "oneberth_access.principal"
 _CLIENT = "identity_provider"
 """The name of the identity provider's client in Authlib's registry."""
+_PAGE = files("oneberth_access") / "page"
+"""The files that the /auth routes serve to the application's page."""
 
 
 class Access:
@@ -121,7 +124,8 @@ class Access:
         return cls(load_config(path))
 
     def install(self, app: FastAPI) -> None:
-        """Add the checks on a request, the cookies, the refusals and /auth."""
+        """Add the checks on a request, the cookies, the refusals and /auth,
+        with the page helper."""
         app.add_middleware(AccessMiddleware, access=self)
         app.add_exception_handler(Refusal, _answer)
         app.include_router(self.router)
@@ -321,6 +325,25 @@ class Access:
                     "the identity provider's answer is not a sign-in",
                 ) from None
             return RedirectResponse(safe_return_to(state.get("return_to")), 303)
+
+        # The page helper, and the end of a sign-in in a new window. Each one
+        # is a file of the package, read once.
+
+        helper = (_PAGE / "oneberth.js").read_bytes()
+        signed_in_page = (_PAGE / "signed-in.html").read_bytes()
+        signed_in_script = (_PAGE / "signed-in.js").read_bytes()
+
+        @router.get("/oneberth.js", include_in_schema=False)
+        async def page_helper() -> Response:
+            return Response(helper, media_type="text/javascript")
+
+        @router.get("/signed-in", include_in_schema=False)
+        async def signed_in_route() -> Response:
+            return Response(signed_in_page, media_type="text/html")
+
+        @router.get("/signed-in.js", include_in_schema=False)
+        async def signed_in_route_script() -> Response:
+            return Response(signed_in_script, media_type="text/javascript")
 
         @router.post("/logout", status_code=204)
         async def logout(request: Request) -> Response:

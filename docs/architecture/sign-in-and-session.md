@@ -49,7 +49,7 @@ scopes = ["openid", "profile", "email"]
 
 ## The routes
 
-`Access.install(app)` adds four routes to the application.
+`Access.install(app)` adds seven routes to the application.
 
 | Route | What it does |
 | --- | --- |
@@ -57,10 +57,53 @@ scopes = ["openid", "profile", "email"]
 | `GET /auth/login` | Sends the browser to the identity provider. `return_to` names the path to come back to. |
 | `GET /auth/callback` | Receives the browser back, checks the answer and starts the session. |
 | `POST /auth/logout` | Ends the session. |
+| `GET /auth/oneberth.js` | Serves the page helper. |
+| `GET /auth/signed-in` | Ends a sign-in in a new window. The page tells the frame and closes its window. |
+| `GET /auth/signed-in.js` | Serves the script of `/auth/signed-in`. |
 
 A handler asks for the person with the dependency `signed_in`. A request without a
 session gets a 401. A handler names the permission it needs with
 [`require`](roles.md#the-dependency-require).
+
+## The page helper
+
+The page of an application imports oneberth's helper.
+
+```js
+import { session, signIn, signOut } from "/auth/oneberth.js";
+```
+
+- `session()` gives the JSON of `/auth/session`. The page reads `principal.permissions`
+  to show what a person may do.
+- `signIn()` runs in a click handler. A browser blocks a window that opens without a
+  click.
+- A page in a window of its own signs in within that window. `signIn()` sends it to
+  `/auth/login`, and the sign-in returns to the page's path and query.
+- `signOut()` posts to `/auth/logout`. The page then reloads.
+- The helper is a few small files of the package. The files have no dependency and no
+  build step.
+
+## The sign-in in a new window
+
+[The sign-in spec](../specs/sign-in.md) asks for a new window when the application is in
+the shell's frame. An identity provider refuses to show its page in a frame.
+
+- In a frame, `signIn()` opens a new window at `/auth/login`. The sign-in in that window
+  returns to `/auth/signed-in`.
+- `/auth/signed-in` posts a message on a `BroadcastChannel` and closes its window. The
+  frame receives the message and reloads.
+- An identity provider's page may cut the new window off from its opener. A message
+  through `window.opener` then reaches nobody.
+- A `BroadcastChannel` joins the pages of one origin. The frame and the new window are
+  pages of the application's origin.
+- A browser partitions a `BroadcastChannel` by the site of the top window. The shell and
+  its applications then need one site, as the `SameSite=Strict` cookie does.
+- The new window opens with `noopener`. The identity provider's page gets no hold on the
+  frame.
+- A browser may refuse to close the window. The page then says the person is signed in
+  and may close it.
+- A Content-Security-Policy may refuse inline scripts. `/auth/signed-in` loads its
+  script from `/auth/signed-in.js`.
 
 ## The session
 
@@ -96,3 +139,5 @@ session gets a 401. A handler names the permission it needs with
 - `oneberth_access.testing` holds a stand-in identity provider. An application's tests
   sign people in against the stand-in, in memory.
 - One test file runs the package against a real Keycloak, in Docker.
+- A browser journey of the examples runs the to-do page in Chromium. Grace signs in at
+  the real Keycloak, adds an item and signs out.
