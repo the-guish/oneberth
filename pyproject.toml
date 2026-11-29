@@ -44,7 +44,12 @@ files = [
     "conftest.py",
     "python/*/src",
     "python/*/tests",
+    "examples/todo",
+    "examples/notes",
+    "examples/tests",
 ]
+# The examples import their own packages, todo and notes, from examples/.
+mypy_path = "examples"
 
 # Authlib ships no type hints.
 [[tool.mypy.overrides]]
@@ -52,7 +57,13 @@ module = ["authlib.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["python/oneberth/tests", "python/oneberth-access/tests"]
+testpaths = [
+    "python/oneberth/tests",
+    "python/oneberth-access/tests",
+    "examples/tests",
+]
+# The examples' tests import todo and notes, which run from examples/.
+pythonpath = ["examples"]
 addopts = [
     "--strict-config",
     "--strict-markers",

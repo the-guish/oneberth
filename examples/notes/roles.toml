@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The roles of the notes application: what each may do, and the groups of
-# the identity provider that hold each.
+# the identity provider that hold each. Every signed-in person holds the
+# default role, so no group gives it.
+
+default_role = "user"
 
 [roles.user]
 permissions = ["own:read", "own:write"]
-groups = ["notes-users"]
 
 [roles.manager]
 permissions = ["all:read"]

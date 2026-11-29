@@ -7,14 +7,9 @@
 public_url = "http://localhost:8010"
 session_secret_env = "TODO_SESSION_SECRET"
 
-# The shell that may show this application in a frame. Without the line, no
-# page frames the application.
-shell = "http://localhost:8000"
-
-# What the shell's rail shows for this application.
-[application]
-title = "To-do"
-icon = "ui/icon.svg"
+# The roles, the permissions of each and the groups that hold each: a path
+# relative to this file.
+roles = "roles.toml"
 
 # Okta or Keycloak: moving from one to the other changes this table alone.
 [identity_provider]

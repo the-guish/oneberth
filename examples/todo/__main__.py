@@ -5,6 +5,15 @@
 
 import uvicorn
 
+from oneberth_access import Access
+from todo._store import TodoStore
+from todo.app import HERE, create_app
+
 if __name__ == "__main__":
+    (HERE / "data").mkdir(exist_ok=True)
+    app = create_app(
+        Access.from_file(HERE / "oneberth.toml"),
+        TodoStore(HERE / "data" / "todo.db"),
+    )
     # The address is the public_url of oneberth.toml.
-    uvicorn.run("todo.app:app", host="localhost", port=8010)
+    uvicorn.run(app, host="localhost", port=8010)

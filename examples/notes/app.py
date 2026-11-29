@@ -7,10 +7,9 @@ A user reads and changes their own notes. A manager picks a user and reads
 that user's notes. The application stands alone: ``python -m notes``, from
 ``examples/``.
 
-oneberth gives it three things. ``Access`` signs people in with the identity
+oneberth gives it two things. ``Access`` signs people in with the identity
 provider that ``oneberth.toml`` names, and reads the roles of ``roles.toml``.
-``require`` names the permission a route needs. ``/auth/oneberth.js`` gives
-the page the session and the sign-in.
+``require`` names the permission a route needs.
 """
 
 from __future__ import annotations
@@ -26,12 +25,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from notes._store import Note, NotesStore
-from oneberth import Access, Principal, require
+from oneberth_access import Access, Principal, require
 
 HERE = Path(__file__).parent
-
-access = Access.from_files(HERE / "oneberth.toml", roles=HERE / "roles.toml")
-store = NotesStore(HERE / "data" / "notes.db")
 
 # The permissions of roles.toml.
 OwnReader = Annotated[Principal, Depends(require("own:read"))]
@@ -57,54 +53,51 @@ class UserView(BaseModel):
     name: str
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    (HERE / "data").mkdir(exist_ok=True)
-    store.open()
-    try:
-        yield
-    finally:
-        store.close()
+def create_app(access: Access, store: NotesStore) -> FastAPI:
+    """The application, on the sign-in of ``access`` and the notes of ``store``."""
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        store.open()
+        try:
+            yield
+        finally:
+            store.close()
 
-app = FastAPI(title="Notes", lifespan=lifespan)
-# The /auth routes, the session cookie and the checks on a request.
-access.install(app)
+    app = FastAPI(title="Notes", lifespan=lifespan)
+    # The /auth routes, the session cookie and the checks on a request.
+    access.install(app)
 
+    @app.get("/api/notes")
+    async def my_notes(who: OwnReader) -> list[NoteView]:
+        notes = await asyncio.to_thread(store.of, who.subject)
+        return [_view(note) for note in notes]
 
-@app.get("/api/notes")
-async def my_notes(who: OwnReader) -> list[NoteView]:
-    notes = await asyncio.to_thread(store.of, who.subject)
-    return [_view(note) for note in notes]
+    @app.post("/api/notes", status_code=201)
+    async def add_note(body: NewNote, who: OwnWriter) -> NoteView:
+        await asyncio.to_thread(store.remember, who.subject, who.name)
+        added = await asyncio.to_thread(store.add, who.subject, body.content)
+        return _view(added)
 
+    @app.delete("/api/notes/{note_id}", status_code=204)
+    async def delete_note(note_id: int, who: OwnWriter) -> None:
+        # oneberth checked the permission. Whose note this is, is checked here.
+        found = await asyncio.to_thread(store.delete, who.subject, note_id)
+        if not found:
+            raise HTTPException(404, f"you have no note {note_id}")
 
-@app.post("/api/notes", status_code=201)
-async def add_note(body: NewNote, who: OwnWriter) -> NoteView:
-    await asyncio.to_thread(store.remember, who.subject, who.name)
-    added = await asyncio.to_thread(store.add, who.subject, body.content)
-    return _view(added)
+    @app.get("/api/users")
+    async def users(who: AllReader) -> list[UserView]:
+        """The users a manager picks from: everyone with a note."""
+        found = await asyncio.to_thread(store.users)
+        return [UserView(id=user, name=name) for user, name in found]
 
+    @app.get("/api/users/{user_id}/notes")
+    async def notes_of(user_id: str, who: AllReader) -> list[NoteView]:
+        notes = await asyncio.to_thread(store.of, user_id)
+        return [_view(note) for note in notes]
 
-@app.delete("/api/notes/{note_id}", status_code=204)
-async def delete_note(note_id: int, who: OwnWriter) -> None:
-    # oneberth checked the permission. Whose note this is, is checked here.
-    found = await asyncio.to_thread(store.delete, who.subject, note_id)
-    if not found:
-        raise HTTPException(404, f"you have no note {note_id}")
-
-
-@app.get("/api/users")
-async def users(who: AllReader) -> list[UserView]:
-    """The users a manager picks from: everyone with a note."""
-    found = await asyncio.to_thread(store.users)
-    return [UserView(id=user, name=name) for user, name in found]
-
-
-@app.get("/api/users/{user_id}/notes")
-async def notes_of(user_id: str, who: AllReader) -> list[NoteView]:
-    notes = await asyncio.to_thread(store.of, user_id)
-    return [_view(note) for note in notes]
-
-
-# The page, which is the application's own. After the routes, which come first.
-app.mount("/", StaticFiles(directory=HERE / "ui", html=True))
+    # The page, which is the application's own. After the routes, which come
+    # first.
+    app.mount("/", StaticFiles(directory=HERE / "ui", html=True))
+    return app
