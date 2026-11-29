@@ -20,8 +20,8 @@ Each folder starts alone, from `examples/`:
     uv run python -m notes
     uv run python -m composed
 
-The command prints the address to open. The sign-in asks who you are, with no
-password:
+The command prints the address to open. The sign-in page lists three people,
+and asks for no password:
 
 | person | roles |
 |---|---|
@@ -32,11 +32,8 @@ password:
 Sign in as Grace in one browser profile and add a few items. Sign in as Ada in
 another, and pick Grace under "As a manager".
 
-- `--local` starts oneberth's local mode. The one person at the machine signs
-  in with the printed address and holds every role.
-- `--port` names another port. The demo sign-in takes the port after it.
-- `--data-dir` names where the SQLite files go. The default is `data/` in the
-  application's folder.
+The SQLite files go in `data/` in the backend's folder. The sign-in takes the
+port after the backend's.
 
 ## What each part shows
 
@@ -48,23 +45,24 @@ another, and pick Grace under "As a manager".
   `manager` role holds the third, and a grant gives it.
 - **Ownership.** oneberth checks the permission. The application checks whose
   row a request names, in the SQL of its `_store.py`.
-- **Standing alone.** An application's `__main__.py` composes its one component.
+- **Standing alone.** An application's `__main__.py` composes its one component
+  and serves it.
   Its addresses are `/todo/…` or `/notes/…`.
 - **Composing.** `composed/__main__.py` imports both components and gives them to
   one `compose_app`. Each keeps its addresses, its roles and its SQLite file.
   A person signs in once and is one user in both.
-- **Managers.** `demo.people_config` builds the configuration a TOML file would
-  hold: an allow entry for everyone, and a grant of each `manager` role to Ada.
+- **Managers.** `config` in a `__main__.py` builds the configuration a TOML file
+  would hold: an allow entry for everyone, and a grant of the `manager` role to Ada.
 
 ## What is simplified
 
-- The sign-in is `oneberth.web.testing`'s stand-in provider. A deployment names
-  Google or Okta in its configuration instead.
+- The sign-in is one stand-in provider of `oneberth.web.testing` per person. A
+  deployment names Google or Okta in its configuration instead.
 - The interface is plain JavaScript modules without a build, not `@oneberth/ui`'s
   shell. Each backend has its own page, `ui/index.html` and `ui/main.js`, which
   imports its applications. [shared-ui](shared-ui) holds what the pages share: the frame, the
-  helpers and the styles. `demo.interface_of` gathers them into one directory,
-  which stands for the build of a host.
+  helpers and the styles. `interface` in a `__main__.py` gathers them into one
+  directory, which stands for the build of a host.
 - A manager picks among the users who have a row. oneberth's store lists no users.
 
 ## Tests
