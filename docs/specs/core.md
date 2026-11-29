@@ -45,3 +45,7 @@ way to move between applications.
 This features are planned for the future but they are not required or supported in code at this moment.
 
 - A personal token that a person makes for a script. Oneberth will provide the utilities, including expiring and revoking, each app will keep them in their databases.
+- Sessions kept on the server, in the database of each application. This feature is
+  subject to evaluation. Until then, a session lives in an encrypted cookie.
+- The code keeps a seam for server-side sessions. Every read and write of a session goes
+  through three operations: load, save and end.
