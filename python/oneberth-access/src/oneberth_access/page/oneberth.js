@@ -22,7 +22,8 @@ export async function session() {
 // For a click handler: a browser blocks a window that opens without a click.
 export function signIn() {
   if (window.self === window.top) {
-    const here = location.pathname + location.search;
+    // The hash too: a page may keep its current screen there.
+    const here = location.pathname + location.search + location.hash;
     location.assign(`/auth/login?return_to=${encodeURIComponent(here)}`);
     return;
   }

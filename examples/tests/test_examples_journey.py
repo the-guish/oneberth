@@ -208,13 +208,16 @@ def sign_in_at_keycloak(page: Any, username: str, password: str) -> None:
 def test_grace_signs_in_adds_an_item_and_signs_out(page: Any, todo: str) -> None:
     from playwright.sync_api import expect
 
-    page.goto(f"{todo}/")
+    # The sign-in returns to the whole address of the page: its path, its
+    # query and its hash.
+    here = f"{todo}/?list=mine#/later"
+    page.goto(here)
     page.get_by_role("button", name="Sign in").click()
 
     sign_in_at_keycloak(page, "grace", "grace")
 
     expect(page.get_by_role("heading", name="My to-do list")).to_be_visible()
-    assert page.url == f"{todo}/"
+    assert page.url == here
     expect(page.get_by_text("Grace Hopper")).to_be_visible()
     expect(page.get_by_text("Nothing to do.")).to_be_visible()
     page.get_by_placeholder("What is there to do?").fill("write the compiler")

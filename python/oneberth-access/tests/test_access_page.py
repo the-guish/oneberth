@@ -55,6 +55,17 @@ def test_the_helper_exports_session_sign_in_and_sign_out(browser: TestClient) ->
     assert exported == ["session", "signIn", "signOut"]
 
 
+def test_a_sign_in_returns_to_the_query_and_the_hash_of_the_page(
+    browser: TestClient,
+) -> None:
+    # The helper asks to return to the page's path, query and hash. A page may
+    # keep its current screen in the hash.
+    callback = sign_in(browser, IDP, return_to="/ui/?list=mine#/runs/42")
+
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/ui/?list=mine#/runs/42"
+
+
 def test_a_sign_in_for_a_new_window_lands_on_the_signed_in_page(
     browser: TestClient,
 ) -> None:
