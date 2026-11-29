@@ -9,6 +9,7 @@ oneberth is under a heavy refactoring. Breaking changes are accepted.
   A spec there is a weak reference.
 - [core.md](core.md) is the first spec. [sign-in.md](sign-in.md) holds the sign-in from
   a new window.
+- [references.md](references.md) lists the IETF and OWASP documents the specs follow.
 - Later specs will pick parts of the specs under review.
 
 ## What the refactoring is likely to change
