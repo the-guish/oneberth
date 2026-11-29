@@ -42,15 +42,10 @@ files = [
     "conftest.py",
     "python/*/src",
     "python/*/tests",
-    "examples",
 ]
-# The examples import each other from examples/, where their commands run.
-mypy_path = "examples"
 
 [tool.pytest.ini_options]
-testpaths = ["python/oneberth/tests", "examples/tests"]
-# The examples import each other from examples/, where their commands run.
-pythonpath = ["examples"]
+testpaths = ["python/oneberth/tests"]
 addopts = [
     "--strict-config",
     "--strict-markers",

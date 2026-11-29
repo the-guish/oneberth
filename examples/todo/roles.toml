@@ -1,0 +1,13 @@
+# Copyright 2026 The oneberth Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The roles of the to-do application: what each may do, and the groups of
+# the identity provider that hold each.
+
+[roles.user]
+permissions = ["own:read", "own:write"]
+groups = ["todo-users"]
+
+[roles.manager]
+permissions = ["all:read"]
+groups = ["todo-managers"]

@@ -1,71 +1,80 @@
 # Examples
 
-Two small applications on oneberth, and a third backend that composes both.
+Two small applications on oneberth, and a shell that shows both.
 
-| folder | what it is | port |
+These examples are written for the oneberth of [docs/specs](../docs/specs/README.md).
+That oneberth is not written yet. The examples say what an application writes, and they
+do not run.
+
+| folder | what it is | address |
 |---|---|---|
-| [todo](todo) | a to-do list per user: `user_id`, `description`, `done` | 8010 |
-| [notes](notes) | the notes of each user: `user_id`, `content` | 8020 |
-| [composed](composed) | one backend that serves both | 8000 |
+| [identity-provider](identity-provider) | a Keycloak with three people and four groups | `http://localhost:8080` |
+| [todo](todo) | a to-do list per user: `user_id`, `description`, `done` | `http://localhost:8010` |
+| [notes](notes) | the notes of each user: `user_id`, `content` | `http://localhost:8020` |
+| [composed](composed) | the shell: an icon rail over both applications | `http://localhost:8000` |
 
 Each application has two roles. A `user` reads and changes their own rows. A
 `manager` picks a user and reads that user's rows.
 
-## Starting one
+## Starting them
 
-Each folder starts alone, from `examples/`:
+Each one is a process of its own, started from `examples/`:
 
     cd examples
+    set -a; . ./demo.env; set +a
+    docker compose -f identity-provider/compose.yaml up --detach
     uv run python -m todo
     uv run python -m notes
-    uv run python -m composed
+    uv run python -m oneberth.shell composed/shell.toml
 
-The command prints the address to open. The sign-in page lists three people,
-and asks for no password:
+- An application starts alone. It serves its own page at its own address.
+- The shell starts last, with the addresses of the applications. It shows each one in a
+  frame, under an icon of its rail.
+- All four addresses are on `localhost`. A browser then keeps each application's session
+  in the shell's frames.
 
-| person | roles |
+## The people
+
+The identity provider has three people. A password is the user name.
+
+| person | user name | groups |
+|---|---|---|
+| Ada Lovelace | `ada` | `todo-users`, `todo-managers`, `notes-users`, `notes-managers` |
+| Grace Hopper | `grace` | `todo-users`, `notes-users` |
+| Alan Turing | `alan` | `todo-users`, `notes-users` |
+
+Sign in as Grace in one browser profile and add a few items. Sign in as Ada in another,
+and pick Grace under "As a manager".
+
+## What an application writes
+
+| file | what it holds |
 |---|---|
-| Ada Lovelace | `user` and `manager` |
-| Grace Hopper | `user` |
-| Alan Turing | `user` |
+| `app.py` | the FastAPI routes, each with the permission it needs |
+| `oneberth.toml` | what an operator sets: the address, the identity provider, the shell |
+| `roles.toml` | the roles, the permissions of each role and the groups that hold each role |
+| `_store.py` | the application's own rows, in SQLite |
+| `ui/` | the application's own page |
 
-Sign in as Grace in one browser profile and add a few items. Sign in as Ada in
-another, and pick Grace under "As a manager".
+- **Sign-in.** `Access.from_files(...)` reads the two TOML files, and `access.install(app)`
+  adds the `/auth` routes and the session.
+- **Permissions.** A route names its permission with `require("own:read")`. oneberth
+  checks the permission. The application checks whose row a request names, in the SQL of
+  `_store.py`.
+- **Roles.** `roles.toml` gives each role its permissions and its groups. An operator
+  makes a person a manager in the identity provider, by a group.
+- **The page.** The page imports `/auth/oneberth.js`, which oneberth serves. `session()`
+  says who is signed in and what they may do. `signIn()` opens the new window when the
+  page is in the shell's frame.
+- **The shell.** `composed/` holds one TOML file and no code. The shell asks each
+  application for its title and its icon.
 
-The SQLite files go in `data/` in the backend's folder. The sign-in takes the
-port after the backend's.
+## What the examples ask of oneberth
 
-## What each part shows
+The examples use names that oneberth does not have yet. Writing oneberth settles each one.
 
-- **A component.** `todo/__init__.py` and `notes/__init__.py` each give oneberth
-  a `Component`: a name, a role table and a FastAPI router. Every route
-  declares its permission with `permit`.
-- **Roles.** A role table names three permissions: `own:read`, `own:write` and
-  `all:read`. The `user` role holds the first two and is the default role. The
-  `manager` role holds the third, and a grant gives it.
-- **Ownership.** oneberth checks the permission. The application checks whose
-  row a request names, in the SQL of its `_store.py`.
-- **Standing alone.** An application's `__main__.py` composes its one component
-  and serves it.
-  Its addresses are `/todo/…` or `/notes/…`.
-- **Composing.** `composed/__main__.py` imports both components and gives them to
-  one `compose_app`. Each keeps its addresses, its roles and its SQLite file.
-  A person signs in once and is one user in both.
-- **Managers.** `config` in a `__main__.py` builds the configuration a TOML file
-  would hold: an allow entry for everyone, and a grant of the `manager` role to Ada.
-
-## What is simplified
-
-- The sign-in is one stand-in provider of `oneberth.web.testing` per person. A
-  deployment names Google or Okta in its configuration instead.
-- The interface is plain JavaScript modules without a build, not `@oneberth/ui`'s
-  shell. Each backend has its own page, `ui/index.html` and `ui/main.js`, which
-  imports its applications. [shared-ui](shared-ui) holds what the pages share: the frame, the
-  helpers and the styles. `interface` in a `__main__.py` gathers them into one
-  directory, which stands for the build of a host.
-- A manager picks among the users who have a row. oneberth's store lists no users.
-
-## Tests
-
-`tests/test_examples.py` drives each application alone and both composed, in
-process. `uv run pytest` runs it with the library's tests.
+- `oneberth.Access`, `Principal` and `require`, and the keys of `oneberth.toml` and
+  `roles.toml`.
+- `GET /auth/session`, and the functions of `/auth/oneberth.js`.
+- `python -m oneberth.shell`, the keys of `shell.toml`, and the address where an
+  application states its title and its icon.
