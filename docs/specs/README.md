@@ -7,8 +7,9 @@ oneberth is under a heavy refactoring. Breaking changes are accepted.
 - This folder holds the current goal. A spec here is the authority.
 - [under-review](under-review/README.md) holds the specs written before the refactoring.
   A spec there is a weak reference.
-- [core.md](core.md) is the first spec. Later specs will pick parts of the specs under
-  review.
+- [core.md](core.md) is the first spec. [sign-in.md](sign-in.md) holds the sign-in from
+  a new window.
+- Later specs will pick parts of the specs under review.
 
 ## What the refactoring is likely to change
 
