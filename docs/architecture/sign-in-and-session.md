@@ -92,7 +92,9 @@ import { session, signIn, signOut } from "/auth/oneberth.js";
 - `signIn()` runs in a click handler. A browser blocks a window that opens without a
   click.
 - A page in a window of its own signs in within that window. `signIn()` sends it to
-  `/auth/login`, and the sign-in returns to the page's path and query.
+  `/auth/login`, and the sign-in returns to the page's path, query and hash.
+- A page may keep its current screen in the hash. A person then comes back to the
+  screen they left.
 - `signOut()` posts to `/auth/logout`. The page then reloads.
 - The helper is a few small files of the package. The files have no dependency and no
   build step.
