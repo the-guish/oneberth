@@ -22,15 +22,6 @@ way to move between applications.
 - The identity provider says which groups a person is in. An operator gives a person a
   role through a group of the identity provider.
 
-### API tokens
-
-- A service sends an access token of the identity provider. An application checks the
-  token's signature against the keys of the identity provider.
-
-### No store
-
-- oneberth keeps no data of its own. An application needs a configuration file and its
-  roles file.
 
 ### The icon rail
 
@@ -50,4 +41,4 @@ way to move between applications.
 
 This features are planned for the future but they are not required or supported in code at this moment.
 
-- A personal token that a person makes for a script.
+- A personal token that a person makes for a script. Oneberth will provide the utilities, each app will keep them in their databases.
