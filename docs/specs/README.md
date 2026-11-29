@@ -9,6 +9,8 @@ oneberth is under a heavy refactoring. Breaking changes are accepted.
   A spec there is a weak reference.
 - [core.md](core.md) is the first spec. [sign-in.md](sign-in.md) holds the sign-in from
   a new window.
+- [cross-application-calls.md](cross-application-calls.md) holds what a call between two
+  applications achieves.
 - Later specs will pick parts of the specs under review.
 
 ## What the refactoring is likely to change
