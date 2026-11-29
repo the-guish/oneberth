@@ -15,6 +15,7 @@ from oneberth_access import (
     Config,
     ConfigError,
     IdentityProvider,
+    Roles,
     load_config,
     read_config,
 )
@@ -58,6 +59,7 @@ def test_reads_a_table() -> None:
     assert config.public_url == "https://orders.example.com"
     assert config.session_secret == "s" * 32
     assert (config.session_hours, config.recheck_minutes) == (8, 5)
+    assert config.roles == Roles()
     assert config.identity_provider == IdentityProvider(
         issuer="https://example.okta.com/oauth2/aus1",
         client_id="0oa1",
@@ -105,6 +107,55 @@ def test_reads_a_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert config.public_url == "http://localhost:8010"
     assert config.identity_provider.client_id == "todo"
     assert Access.from_file(tmp_path / "oneberth.toml").config == config
+
+
+def test_the_roles_file_is_found_next_to_the_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "roles.toml").write_text(
+        '[roles.user]\npermissions = ["own:read"]\ngroups = ["staff"]\n'
+    )
+    (tmp_path / "app" / "oneberth.toml").write_text(
+        'public_url = "http://localhost:8010"\n'
+        'session_secret_env = "APP_SESSION"\n'
+        'roles = "roles.toml"\n'
+        "[identity_provider]\n"
+        'issuer = "http://localhost:8080/realms/examples"\n'
+        'client_id = "todo"\n'
+        'client_secret_env = "APP_CLIENT"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+
+    config = Access.from_file("app/oneberth.toml").config
+
+    assert config.roles.roles_of(["staff"]) == {"user"}
+    assert config.roles.permissions == {"own:read"}
+
+
+def test_read_config_finds_the_roles_file_under_base(tmp_path: Path) -> None:
+    (tmp_path / "roles.toml").write_text('default_role = "user"\n[roles.user]\n')
+
+    config = read_config(changed(roles="roles.toml"), base=tmp_path, environ=ENV)
+
+    assert config.roles.roles_of([]) == {"user"}
+
+
+@pytest.mark.parametrize("roles", [7, "", ["roles.toml"]])
+def test_refuses_a_roles_key_that_is_no_path(roles: object) -> None:
+    with pytest.raises(ConfigError, match="roles is the path of a file"):
+        read_config(changed(roles=roles), environ=ENV)
+
+
+def test_refuses_a_roles_file_it_cannot_read(tmp_path: Path) -> None:
+    (tmp_path / "roles.toml").write_text('[roles.user]\ncolour = "red"\n')
+
+    with pytest.raises(ConfigError, match=r"missing\.toml"):
+        read_config(changed(roles="missing.toml"), base=tmp_path, environ=ENV)
+    with pytest.raises(ConfigError, match=r"roles\.toml: role 'user': unknown keys"):
+        read_config(changed(roles="roles.toml"), base=tmp_path, environ=ENV)
 
 
 def test_refuses_a_file_it_cannot_read(tmp_path: Path) -> None:

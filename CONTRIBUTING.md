@@ -13,7 +13,7 @@ are blocked.
 ## Repository layout
 
     python/oneberth/          the oneberth Python library
-    python/oneberth-access/   sign-in and the session, for a FastAPI application
+    python/oneberth-access/   sign-in, the session and roles, for a FastAPI application
     ts/                       the node packages, with their own tooling
     docs/specs/               the specs: the current goal, and the specs under review
     docs/architecture/        how the code meets the specs

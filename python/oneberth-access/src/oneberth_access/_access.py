@@ -1,8 +1,8 @@
 # Copyright 2026 The oneberth Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Who is asking, the dependency that needs a person signed in, and the /auth
-routes.
+"""Who is asking, the dependencies that need a person signed in or a
+permission, and the /auth routes.
 
 The backend signs a person in: it is a confidential client of the identity
 provider, on Authlib. The session is read and written through ``Sessions``:
@@ -16,7 +16,7 @@ import hashlib
 import logging
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import httpx2
@@ -27,7 +27,7 @@ from joserfc.errors import JoseError, UnsupportedAlgorithmError
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from oneberth_access._checks import Refusal, cookie_names, safe_return_to
-from oneberth_access._config import Config, IdentityProvider, load_config
+from oneberth_access._config import Config, load_config
 from oneberth_access._cookies import ACCESS_KEY, PENDING_KEY, AccessMiddleware, Seal
 from oneberth_access._principal import Principal
 from oneberth_access._sessions import CookieSessions, Session, Sessions
@@ -62,7 +62,7 @@ RECENT_SECONDS = 60.0
 """How long the answer of a recheck serves the requests that hold the cookie
 of before it. A page sends several requests at once, and each holds that one."""
 _KEPT_CLAIMS = ("iss", "sub", "name", "preferred_username", "email", "email_verified")
-"""What the session keeps of the ID token, besides the groups."""
+"""What the session keeps of the ID token, besides the groups that give a role."""
 _TRANSIENT = frozenset({"server_error", "temporarily_unavailable"})
 _PRINCIPAL = "oneberth_access.principal"
 _CLIENT = "identity_provider"
@@ -112,6 +112,7 @@ class Access:
         self._client: Any = oauth.create_client(_CLIENT)
         self._rechecks: dict[str, asyncio.Task[Session | None]] = {}
         self._recent: dict[str, tuple[float, Session | None]] = {}
+        self._unknown_warned: set[str] = set()
         self.router = self._routes()
 
     @classmethod
@@ -136,7 +137,23 @@ class Access:
         session = await self._session(request)
         if session is None:
             return None
-        return Principal.of(session["claims"], frozenset(session["groups"]))
+        roles = self.config.roles.roles_of(session["groups"])
+        return Principal.of(
+            session["claims"], roles, self.config.roles.permissions_of(roles)
+        )
+
+    def _check_known(self, permission: str) -> None:
+        """Warn once of a permission that no role holds: a typo, or no roles
+        file."""
+        if permission in self.config.roles.permissions:
+            return
+        if permission not in self._unknown_warned:
+            self._unknown_warned.add(permission)
+            log.warning(
+                "require(%r): no role of the roles file holds this permission, "
+                "so every request for it is refused",
+                permission,
+            )
 
     # The session, checked with the identity provider as it ages.
 
@@ -173,7 +190,6 @@ class Access:
         return await asyncio.shield(task)
 
     async def _recheck(self, key: str, session: Session) -> Session | None:
-        idp = self.config.identity_provider
         result: Session | None = None
         lasts = RECENT_SECONDS
         try:
@@ -187,7 +203,7 @@ class Access:
                 claims = dict(await self._id_token(token))
                 if claims["sub"] != session["claims"]["sub"]:
                     raise OAuthError("another_subject")
-                result.update(_of_claims(idp, claims))
+                result.update(self._of_claims(claims))
         except OAuthError as error:
             if error.error in _TRANSIENT:
                 result, lasts = session, RETRY_SECONDS
@@ -202,7 +218,9 @@ class Access:
         except (httpx2.HTTPError, ValueError) as error:
             # The identity provider is out of reach. The session serves as it
             # is, and the identity provider is left alone for a moment.
-            log.warning("identity provider %s: %r", idp.issuer, error)
+            log.warning(
+                "identity provider %s: %r", self.config.identity_provider.issuer, error
+            )
             result, lasts = session, RETRY_SECONDS
         self._recent[key] = (time.monotonic() + lasts, result)
         return result
@@ -284,7 +302,7 @@ class Access:
                 await self._sessions.save(
                     request,
                     {
-                        **_of_claims(idp, claims),
+                        **self._of_claims(claims),
                         "refresh": token.get("refresh_token"),
                         "checked": now,
                         "end": now + self.config.session_hours * 3600,
@@ -313,6 +331,17 @@ class Access:
             return Response(status_code=204)
 
         return router
+
+    def _of_claims(self, claims: Mapping[str, Any]) -> Session:
+        """What the session keeps of an ID token. The groups that give no role
+        stay out, which keeps the cookie small."""
+        if not isinstance(claims.get("sub"), str) or not claims["sub"]:
+            raise ValueError("the ID token has no sub claim")
+        groups = self.config.identity_provider.groups_of(claims)
+        return {
+            "claims": {k: claims[k] for k in _KEPT_CLAIMS if k in claims},
+            "groups": sorted(self.config.roles.named_groups(groups)),
+        }
 
     async def _metadata(self) -> None:
         """The identity provider's metadata names the configured issuer, or
@@ -364,21 +393,14 @@ def _with_session(request: Request, state: dict[str, Any]) -> Request:
     return Request({**request.scope, "session": state}, request.receive)
 
 
-def _of_claims(idp: IdentityProvider, claims: Mapping[str, Any]) -> Session:
-    if not isinstance(claims.get("sub"), str) or not claims["sub"]:
-        raise ValueError("the ID token has no sub claim")
-    return {
-        "claims": {k: claims[k] for k in _KEPT_CLAIMS if k in claims},
-        "groups": sorted(idp.groups_of(claims)),
-    }
-
-
 def _describe(principal: Principal) -> dict[str, Any]:
     return {
         "subject": principal.subject,
         "issuer": principal.issuer,
         "name": principal.name,
         "email": principal.email,
+        "roles": sorted(principal.roles),
+        "permissions": sorted(principal.permissions),
     }
 
 
@@ -389,9 +411,38 @@ async def _answer(request: Request, refusal: Exception) -> Response:
 
 async def signed_in(request: Request) -> Principal:
     """A FastAPI dependency: who is asking, or a 401."""
+    return await _signed_in(_access_of(request, "signed_in"), request)
+
+
+def require(permission: str) -> Callable[[Request], Awaitable[Principal]]:
+    """A FastAPI dependency: who is asking, when a role of theirs holds
+    ``permission``. Nobody signed in gets a 401, and anybody else a 403::
+
+        @app.get("/reports")
+        def reports(who: Annotated[Principal, Depends(require("reports:read"))]):
+    """
+    if not isinstance(permission, str) or not permission:
+        raise ValueError("require needs a permission: a non-empty string")
+
+    async def permitted(request: Request) -> Principal:
+        access = _access_of(request, "require")
+        access._check_known(permission)
+        principal = await _signed_in(access, request)
+        if permission not in principal.permissions:
+            raise Refusal(403, "Forbidden", f"this needs the permission {permission}")
+        return principal
+
+    return permitted
+
+
+def _access_of(request: Request, dependency: str) -> Access:
     access = request.scope.get(ACCESS_KEY)
     if not isinstance(access, Access):
-        raise RuntimeError("signed_in needs Access.install on the application")
+        raise RuntimeError(f"{dependency} needs Access.install on the application")
+    return access
+
+
+async def _signed_in(access: Access, request: Request) -> Principal:
     principal = await access.principal_of(request)
     if principal is None:
         raise Refusal(401, "Unauthenticated", "sign in first")

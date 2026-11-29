@@ -1,7 +1,8 @@
 # Copyright 2026 The oneberth Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Who is asking: the person of the session, as the ID token describes them."""
+"""Who is asking: the person of the session, as the ID token describes them,
+with the roles and the permissions their groups give."""
 
 from __future__ import annotations
 
@@ -20,14 +21,21 @@ class Principal:
     name: str
     email: str | None
     """The email, when the identity provider says it is verified; ``None`` otherwise."""
-    groups: frozenset[str]
-    """The groups of the ID token, at the configured groups claim."""
+    roles: frozenset[str]
+    """The roles that the person's groups give, and the default role."""
+    permissions: frozenset[str]
+    """The permissions of those roles."""
     claims: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
     """What the session keeps of the ID token, read-only. Kept out of ``repr``,
     since claims name people."""
 
     @classmethod
-    def of(cls, claims: Mapping[str, Any], groups: frozenset[str]) -> Principal:
+    def of(
+        cls,
+        claims: Mapping[str, Any],
+        roles: frozenset[str] = frozenset(),
+        permissions: frozenset[str] = frozenset(),
+    ) -> Principal:
         subject = str(claims["sub"])
         email = claims.get("email")
         verified = claims.get("email_verified") is True and isinstance(email, str)
@@ -44,6 +52,7 @@ class Principal:
             subject=subject,
             name=name,
             email=email if verified else None,
-            groups=groups,
+            roles=roles,
+            permissions=permissions,
             claims=MappingProxyType(dict(claims)),
         )

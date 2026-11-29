@@ -1,7 +1,7 @@
 # Copyright 2026 The oneberth Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The identity provider an application trusts, and its session."""
+"""The identity provider an application trusts, its session and its roles."""
 
 from __future__ import annotations
 
@@ -9,18 +9,17 @@ import ipaddress
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from oneberth_access._errors import ConfigError
+from oneberth_access._roles import Roles, load_roles
+
 MIN_SECRET = 32
 DEFAULT_SCOPES = ("openid", "profile", "email")
 DEFAULT_GROUPS_CLAIM = "groups"
-
-
-class ConfigError(ValueError):
-    """The configuration cannot serve."""
 
 
 def is_loopback(host: str) -> bool:
@@ -119,6 +118,8 @@ class Config:
     """The longest life of a session. A new sign-in starts another."""
     recheck_minutes: float = 5
     """How long a session is trusted before the identity provider is asked again."""
+    roles: Roles = field(default_factory=Roles)
+    """The roles of the application, and the groups that hold each."""
 
     def __post_init__(self) -> None:
         _checked_url(self.public_url, "public_url", path=False)
@@ -129,6 +130,8 @@ class Config:
             raise ConfigError(f"the session secret has {MIN_SECRET} characters or more")
         if not self.session_hours > 0 or not self.recheck_minutes > 0:
             raise ConfigError("session_hours and recheck_minutes are positive")
+        if not isinstance(self.roles, Roles):
+            raise ConfigError("the configuration's roles are not a Roles")
 
 
 _CONFIG_KEYS = {
@@ -137,6 +140,7 @@ _CONFIG_KEYS = {
     "session_hours",
     "recheck_minutes",
     "identity_provider",
+    "roles",
 }
 _IDENTITY_PROVIDER_KEYS = {
     "issuer",
@@ -148,11 +152,19 @@ _IDENTITY_PROVIDER_KEYS = {
 
 
 def read_config(
-    table: Mapping[str, Any], *, environ: Mapping[str, str] | None = None
+    table: Mapping[str, Any],
+    *,
+    base: Path = Path(),
+    environ: Mapping[str, str] | None = None,
 ) -> Config:
-    """A ``Config`` from a TOML table. A secret is the name of a variable."""
+    """A ``Config`` from a TOML table. A secret is the name of a variable, and
+    the roles file a path relative to ``base``."""
     env = os.environ if environ is None else environ
     _no_unknown("the configuration", table, _CONFIG_KEYS)
+    roles_file = table.get("roles")
+    if roles_file is not None and (not isinstance(roles_file, str) or not roles_file):
+        raise ConfigError("the configuration: roles is the path of a file")
+    roles = Roles() if roles_file is None else load_roles(base / roles_file)
     entry = table.get("identity_provider")
     if not isinstance(entry, Mapping):
         raise ConfigError("the configuration has no [identity_provider] table")
@@ -174,6 +186,7 @@ def read_config(
             session_secret=_secret(env, table, "session_secret_env"),
             session_hours=float(table.get("session_hours", 8)),
             recheck_minutes=float(table.get("recheck_minutes", 5)),
+            roles=roles,
         )
     except ConfigError:
         raise
@@ -189,7 +202,7 @@ def load_config(path: str | os.PathLike[str]) -> Config:
             table = tomllib.load(handle)
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"{file}: {error}") from None
-    return read_config(table)
+    return read_config(table, base=file.parent)
 
 
 def _no_unknown(where: str, table: Mapping[str, Any], known: set[str]) -> None:

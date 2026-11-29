@@ -25,6 +25,7 @@ public_url = "https://todo.example.com"
 session_secret_env = "TODO_SESSION_SECRET"
 session_hours = 8
 recheck_minutes = 5
+roles = "roles.toml"
 
 [identity_provider]
 issuer = "https://id.example.com/realms/main"
@@ -37,8 +38,10 @@ scopes = ["openid", "profile", "email"]
 - A secret comes from an environment variable. The file names the variable.
 - `groups_claim` names the claim of the ID token that lists the groups of a person. A
   dotted path reaches a claim inside another.
+- `roles` names the roles file, relative to this file. [Roles](roles.md) says what the
+  roles file holds.
 - `session_hours`, `recheck_minutes`, `groups_claim` and `scopes` are optional. The
-  example shows their defaults.
+  example shows their defaults. `roles` is optional too.
 - The `[identity_provider]` table is the whole difference between Okta and Keycloak. An
   operator moves from one to the other by changing that table.
 - An address is `https`. Plain `http` serves a loopback host alone.
@@ -56,13 +59,14 @@ scopes = ["openid", "profile", "email"]
 | `POST /auth/logout` | Ends the session. |
 
 A handler asks for the person with the dependency `signed_in`. A request without a
-session gets a 401.
+session gets a 401. A handler names the permission it needs with
+[`require`](roles.md#the-dependency-require).
 
 ## The session
 
 - The session lives in an encrypted cookie. The server keeps nothing.
-- The cookie holds the name, subject and email of the person, the groups, the refresh
-  token, the time of the last check and the end of the session.
+- The cookie holds the name, subject and email of the person, the groups that the roles
+  file names, the refresh token, the time of the last check and the end of the session.
 - Fernet seals the cookie, under a key derived from the session secret. The browser
   holds the session and reads none of it.
 - The cookie is `HttpOnly` and `SameSite=Strict`. Over `https` the cookie is also

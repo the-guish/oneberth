@@ -24,13 +24,28 @@ from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import OctKey
 
-from oneberth_access import Access, Config, Principal, signed_in
+from oneberth_access import Access, Config, Principal, read_roles, require, signed_in
+from oneberth_access._cookies import Seal
 from oneberth_access.testing import StandInIdentityProvider, sign_in
 
 PUBLIC_URL = "https://orders.example.com"
 SESSION = "__Host-Http-oneberth_access"
 LOGIN = "__Host-Http-oneberth_access_login"
 ORIGIN = {"Origin": PUBLIC_URL}
+ROLES = read_roles(
+    {
+        "roles": {
+            "editor": {
+                "permissions": ["orders:read", "orders:write"],
+                "groups": ["orders-editors"],
+            },
+            "viewer": {
+                "permissions": ["orders:read"],
+                "groups": ["orders-viewers", "staff"],
+            },
+        }
+    }
+)
 
 
 class Site:
@@ -40,7 +55,7 @@ class Site:
         self.idp = idp or StandInIdentityProvider()
         self.ahead = 0.0
         self.access = Access(
-            self.idp.config(PUBLIC_URL, **settings),
+            self.idp.config(PUBLIC_URL, **({"roles": ROLES} | settings)),
             transport=self.idp.transport,
             clock=lambda: time.time() + self.ahead,
         )
@@ -52,6 +67,17 @@ class Site:
 
     def asked(self, path: str) -> int:
         return sum(request.endswith(path) for request in self.idp.requests)
+
+    def roles(self) -> list[str]:
+        roles: list[str] = self.browser.get("/me").json()["roles"]
+        return roles
+
+    def sealed_session(self) -> dict[str, Any]:
+        """What the session cookie holds, opened with the application's key."""
+        seal = Seal(self.access.config.session_secret)
+        opened = seal.open("session", self.browser.cookies[SESSION], 3600)
+        assert opened is not None
+        return opened
 
 
 def application(access: Access) -> FastAPI:
@@ -70,10 +96,20 @@ def application(access: Access) -> FastAPI:
     async def me(who: Annotated[Principal, Depends(signed_in)]) -> Any:
         return {
             "subject": who.subject,
-            "groups": sorted(who.groups),
+            "roles": sorted(who.roles),
+            "permissions": sorted(who.permissions),
             "email": who.email,
             "name": who.name,
         }
+
+    @app.get("/drafts")
+    async def drafts(
+        who: Annotated[Principal, Depends(require("orders:write"))],
+    ) -> Any:
+        return {"by": who.name}
+
+    @app.get("/typo", dependencies=[Depends(require("orders:wirte"))])
+    async def typo() -> None: ...
 
     @app.get("/open")
     async def unguarded() -> str:
@@ -190,20 +226,55 @@ def test_the_session_says_who_is_asking(site: Site) -> None:
             "issuer": site.idp.issuer,
             "name": "Ada",
             "email": "ada@example.com",
+            "roles": ["editor"],
+            "permissions": ["orders:read", "orders:write"],
         }
     }
 
 
-def test_the_principal_holds_the_groups_of_the_id_token(site: Site) -> None:
+def test_the_groups_of_the_id_token_give_the_roles(site: Site) -> None:
     sign_in(site.browser, site.idp, groups=["orders-editors", "Everyone", 7, ""])
 
-    assert site.browser.get("/me").json()["groups"] == ["Everyone", "orders-editors"]
+    me = site.browser.get("/me").json()
+    assert (me["roles"], me["permissions"]) == (
+        ["editor"],
+        ["orders:read", "orders:write"],
+    )
 
 
-def test_a_person_without_groups_is_signed_in(site: Site) -> None:
+def test_a_person_without_groups_is_signed_in_with_no_role(site: Site) -> None:
     sign_in(site.browser, site.idp)
 
-    assert site.browser.get("/me").json()["groups"] == []
+    assert site.roles() == []
+    assert site.browser.get("/orders").status_code == 200
+
+
+def test_every_signed_in_person_holds_the_default_role() -> None:
+    roles = read_roles(
+        {
+            "default_role": "user",
+            "roles": {
+                "user": {"permissions": ["own:read"]},
+                "manager": {"permissions": ["all:read"], "groups": ["managers"]},
+            },
+        }
+    )
+    site = Site(roles=roles)
+
+    sign_in(site.browser, site.idp, groups=["managers"])
+    assert site.roles() == ["manager", "user"]
+    other = TestClient(site.app, base_url=PUBLIC_URL)
+    sign_in(other, site.idp, sub="person-2")
+    assert other.get("/me").json()["permissions"] == ["own:read"]
+
+
+def test_the_session_keeps_only_the_groups_that_give_a_role(site: Site) -> None:
+    many = [f"group-{n}" for n in range(500)]
+    callback = sign_in(site.browser, site.idp, groups=[*many, "orders-viewers"])
+
+    assert callback.status_code == 303
+    assert site.sealed_session()["groups"] == ["orders-viewers"]
+    assert site.roles() == ["viewer"]
 
 
 def test_the_groups_are_found_at_the_configured_claim() -> None:
@@ -217,7 +288,7 @@ def test_the_groups_are_found_at_the_configured_claim() -> None:
         realm_access={"roles": ["orders-viewers"]},
     )
 
-    assert site.browser.get("/me").json()["groups"] == ["orders-viewers"]
+    assert site.roles() == ["viewer"]
 
 
 def test_an_unverified_email_is_not_an_email(site: Site) -> None:
@@ -389,8 +460,79 @@ def test_signed_in_needs_the_application_installed() -> None:
     @app.get("/orders", dependencies=[Depends(signed_in)])
     async def orders() -> None: ...
 
+    @app.get("/drafts", dependencies=[Depends(require("orders:write"))])
+    async def drafts() -> None: ...
+
     with pytest.raises(RuntimeError, match=r"signed_in needs Access\.install"):
         TestClient(app).get("/orders")
+    with pytest.raises(RuntimeError, match=r"require needs Access\.install"):
+        TestClient(app).get("/drafts")
+
+
+# The permissions.
+
+
+def test_require_gives_the_principal_to_a_role_that_holds_the_permission(
+    site: Site,
+) -> None:
+    sign_in(site.browser, site.idp, groups=["orders-editors"], name="Ada")
+
+    answer = site.browser.get("/drafts")
+
+    assert answer.status_code == 200
+    assert answer.json() == {"by": "Ada"}
+
+
+def test_require_answers_403_to_a_person_without_the_permission(site: Site) -> None:
+    sign_in(site.browser, site.idp, groups=["orders-viewers"])
+
+    answer = site.browser.get("/drafts")
+
+    assert answer.status_code == 403
+    assert answer.json() == {
+        "error": "Forbidden",
+        "detail": "this needs the permission orders:write",
+    }
+
+
+def test_require_answers_401_to_nobody(site: Site) -> None:
+    answer = site.browser.get("/drafts")
+
+    assert answer.status_code == 401
+    assert answer.json()["error"] == "Unauthenticated"
+
+
+def test_require_warns_once_of_a_permission_no_role_holds(
+    site: Site, caplog: pytest.LogCaptureFixture
+) -> None:
+    sign_in(site.browser, site.idp, groups=["orders-editors"])
+
+    answers = [site.browser.get("/typo").status_code for _ in range(3)]
+    site.browser.get("/drafts")
+
+    assert answers == [403] * 3
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [
+        "require('orders:wirte'): no role of the roles file holds this permission, "
+        "so every request for it is refused"
+    ]
+
+
+def test_without_a_roles_file_require_refuses_everybody(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    site = Site(roles=read_roles({}))
+    sign_in(site.browser, site.idp, groups=["orders-editors"])
+
+    assert site.browser.get("/drafts").status_code == 403
+    assert site.browser.get("/orders").status_code == 200
+    assert "require('orders:write')" in caplog.text
+
+
+@pytest.mark.parametrize("permission", ["", None])
+def test_require_needs_a_permission(permission: Any) -> None:
+    with pytest.raises(ValueError, match="require needs a permission"):
+        require(permission)
 
 
 # The checks on a request.
@@ -466,14 +608,17 @@ def test_an_aged_session_is_checked_with_the_identity_provider_once(
 def test_a_check_brings_what_the_identity_provider_says_now(site: Site) -> None:
     sign_in(site.browser, site.idp, groups=["orders-viewers"], name="Ada")
 
+    assert site.browser.get("/drafts").status_code == 403
     site.idp.change("person-1", groups=["orders-editors"], name="Ada L.")
     site.minutes_pass(6)
 
-    assert site.browser.get("/me").json()["groups"] == ["orders-editors"]
+    assert site.roles() == ["editor"]
+    assert site.browser.get("/drafts").status_code == 200
     assert site.browser.post("/orders", headers=ORIGIN).json()["by"] == "Ada L."
     site.idp.change("person-1", groups=[])
     site.minutes_pass(6)
-    assert site.browser.get("/me").json()["groups"] == []
+    assert site.roles() == []
+    assert site.browser.get("/drafts").status_code == 403
 
 
 def test_a_session_the_identity_provider_ended_ends_here_at_the_next_check(
@@ -658,4 +803,4 @@ def test_okta_and_keycloak_differ_by_settings_alone(
 
     me = site.browser.get("/auth/session").json()["principal"]
     assert me["issuer"] == issuer
-    assert site.browser.get("/me").json()["groups"] == ["staff"]
+    assert me["roles"] == ["viewer"]

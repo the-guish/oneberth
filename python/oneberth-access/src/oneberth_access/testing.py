@@ -8,7 +8,8 @@ endpoint for codes and refresh tokens, and revocation. Its ID tokens are real
 JWTs, signed with an RSA key it generates::
 
     idp = StandInIdentityProvider()
-    access = Access(idp.config(PUBLIC_URL), transport=idp.transport)
+    roles = load_roles("roles.toml")
+    access = Access(idp.config(PUBLIC_URL, roles=roles), transport=idp.transport)
     access.install(app)
     client = TestClient(app, base_url=PUBLIC_URL)
     sign_in(client, idp, groups=["orders-editors"])
@@ -30,6 +31,7 @@ from joserfc.jwk import RSAKey
 from starlette.testclient import TestClient
 
 from oneberth_access._config import Config, IdentityProvider
+from oneberth_access._roles import Roles
 
 
 class StandInIdentityProvider:
@@ -64,11 +66,16 @@ class StandInIdentityProvider:
         self._codes: dict[str, tuple[str, str, dict[str, Any]]] = {}
         self._sessions: dict[str, dict[str, Any]] = {}
 
-    def config(self, public_url: str, **settings: Any) -> Config:
+    def config(
+        self, public_url: str, *, roles: Roles | None = None, **settings: Any
+    ) -> Config:
+        """A configuration that trusts this identity provider, with ``roles``
+        and any other setting of ``Config``."""
         return Config(
             public_url=public_url,
             identity_provider=self.identity_provider,
             session_secret=secrets.token_urlsafe(32),
+            roles=Roles() if roles is None else roles,
             **settings,
         )
 
