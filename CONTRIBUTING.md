@@ -12,11 +12,13 @@ are blocked.
 
 ## Repository layout
 
-    python/oneberth/   the oneberth Python library
-    ts/                the node packages, with their own tooling
-    docs/specs/        the specs: the current goal, and the specs under review
-    examples/          two sample applications, alone and composed
-    scripts/           the checks that are more than one command
+    python/oneberth/          the oneberth Python library
+    python/oneberth-access/   sign-in and the session, for a FastAPI application
+    ts/                       the node packages, with their own tooling
+    docs/specs/               the specs: the current goal, and the specs under review
+    docs/architecture/        how the code meets the specs
+    examples/                 two sample applications, alone and composed
+    scripts/                  the checks that are more than one command
 
 The Python packages form a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).
 The root `pyproject.toml` holds the ruff, mypy and pytest configuration and the one `uv.lock`.

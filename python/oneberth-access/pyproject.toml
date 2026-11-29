@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "oneberth-access"
+dynamic = ["version"]
+description = "Sign-in with OpenID Connect, and the session, for a FastAPI application"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "AUTHORS"]
+authors = [{ name = "The oneberth Authors" }]
+maintainers = [{ name = "Luis Castro", email = "dev@guish.in" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: Session",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+# The identity provider issues every token, and the package keeps no store.
+dependencies = [
+    # The browser's sign-in: discovery, the code flow with PKCE, the ID token,
+    # the refresh.
+    "authlib>=1.9.5",
+    # The session cookie's encryption.
+    "cryptography>=45",
+    # The dependency `signed_in` and the /auth routes.
+    "fastapi>=0.120",
+    # Authlib's client, and the revocation at sign-out.
+    "httpx2>=2.16",
+    # The header of the ID token, and the tokens of the test stand-in. Authlib
+    # depends on it already.
+    "joserfc>=1.8",
+    "starlette>=0.49",
+]
+
+[project.urls]
+Homepage = "https://github.com/the-guish/oneberth"
+Issues = "https://github.com/the-guish/oneberth/issues"
+
+[tool.hatch.version]
+source = "vcs"
+raw-options = { root = "../.." }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oneberth_access"]
