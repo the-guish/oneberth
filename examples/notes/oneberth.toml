@@ -11,9 +11,18 @@ session_secret_env = "NOTES_SESSION_SECRET"
 # relative to this file.
 roles = "roles.toml"
 
+# The origin of the shell that may show this application in a frame.
+shell = "http://localhost:8000"
+
 # Okta or Keycloak: moving from one to the other changes this table alone.
 [identity_provider]
 issuer = "http://localhost:8080/realms/examples"
 client_id = "notes"
 client_secret_env = "NOTES_CLIENT_SECRET"
 groups_claim = "groups"
+
+# What the application says of itself to the shell: a title, and an icon
+# relative to this file.
+[application]
+title = "Notes"
+icon = "ui/icon.svg"

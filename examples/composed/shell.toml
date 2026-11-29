@@ -3,13 +3,11 @@
 
 # The shell: oneberth's icon rail over the two applications.
 #
-#     uv run python -m oneberth.shell composed/shell.toml
+#     uv run python -m oneberth_access.shell composed/shell.toml
 #
-# The shell shows each application in a frame. It asks each address for the
-# title and the icon of its application. It imports nothing of them, and it
-# signs nobody in.
+# The addresses of the applications, in the order of the rail. The shell asks
+# each one for its title and its icon, from the browser.
 
-public_url = "http://localhost:8000"
 applications = [
     "http://localhost:8010",
     "http://localhost:8020",

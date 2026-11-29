@@ -1,14 +1,19 @@
 # Copyright 2026 The oneberth Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The journey of a person through the to-do page, in a real Chromium, against
-the Keycloak of ``identity-provider/``.
+"""The journeys of a person through the to-do page and through the shell, in a
+real Chromium, against the Keycloak of ``identity-provider/``.
 
-Keycloak runs in Docker, with the image and the realm of the compose file. The
-to-do application runs on uvicorn at its real address, ``http://localhost:8010``,
-with its own ``oneberth.toml`` and ``roles.toml``, the secrets of ``demo.env``
-and a store in a temporary directory. Grace signs in at Keycloak's own page,
-adds an item and signs out.
+Keycloak runs in Docker, with the image and the realm of the compose file. Each
+application runs on uvicorn at its real address, to-do at
+``http://localhost:8010`` and notes at ``http://localhost:8020``, with its own
+``oneberth.toml`` and ``roles.toml``, the secrets of ``demo.env`` and a store in
+a temporary directory. The shell runs at ``http://localhost:8000``, on
+``composed/shell.toml``.
+
+On the to-do page alone, Grace signs in at Keycloak's own page, adds an item
+and signs out. In the shell, she signs in to each application from a new
+window, and moves between them on the rail.
 
 The tests are marked ``docker``. They skip without a Docker daemon or without a
 Chromium. ``ONEBERTH_TEST_CHROMIUM`` names a Chromium to use when Playwright's
@@ -34,7 +39,11 @@ import httpx2
 import pytest
 import uvicorn
 
+from notes._store import NotesStore
+from notes.app import HERE as NOTES
+from notes.app import create_app as create_notes
 from oneberth_access import Access, read_config
+from oneberth_access.shell import create_shell, load_shell_config
 from todo._store import TodoStore
 from todo.app import HERE as TODO
 from todo.app import create_app as create_todo
@@ -45,6 +54,8 @@ EXAMPLES = Path(__file__).parents[1]
 COMPOSE = EXAMPLES / "identity-provider" / "compose.yaml"
 REALM = EXAMPLES / "identity-provider" / "realm.json"
 DEMO_ENV = EXAMPLES / "demo.env"
+SHELL_TOML = EXAMPLES / "composed" / "shell.toml"
+SHELL = "http://localhost:8000"
 CHROMIUM_ENV = "ONEBERTH_TEST_CHROMIUM"
 START_SECONDS = 180
 TIMEOUT_MS = 15_000
@@ -148,6 +159,22 @@ def todo(keycloak: str, tmp_path: Path) -> Iterator[str]:
         yield address
 
 
+@pytest.fixture
+def notes(keycloak: str, tmp_path: Path) -> Iterator[str]:
+    """The notes application at its real address; that address."""
+    access = access_of(NOTES, keycloak)
+    app = create_notes(access, NotesStore(tmp_path / "notes.db"))
+    with served(app, access.config.public_url) as address:
+        yield address
+
+
+@pytest.fixture
+def shell() -> Iterator[str]:
+    """The shell of ``composed/shell.toml`` at its address; that address."""
+    with served(create_shell(load_shell_config(SHELL_TOML)), SHELL) as address:
+        yield address
+
+
 @pytest.fixture(scope="module")
 def chromium() -> Iterator[Any]:
     sync_api = pytest.importorskip("playwright.sync_api")
@@ -197,3 +224,77 @@ def test_grace_signs_in_adds_an_item_and_signs_out(page: Any, todo: str) -> None
     page.get_by_role("button", name="Sign out").click()
 
     expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+
+
+def closed(window: Any) -> None:
+    """The new window of a sign-in closes by itself."""
+    if not window.is_closed():
+        window.wait_for_event("close")
+
+
+def test_grace_moves_between_the_applications_of_the_shell(
+    page: Any, todo: str, notes: str, shell: str
+) -> None:
+    from playwright.sync_api import expect
+
+    page.goto(f"{shell}/")
+
+    rail = page.get_by_role("navigation", name="Applications")
+    to_do_icon = rail.get_by_role("link", name="To-do")
+    notes_icon = rail.get_by_role("link", name="Notes")
+    expect(to_do_icon).to_have_attribute("aria-current", "page")
+    expect(notes_icon).not_to_have_attribute("aria-current", "page")
+    expect(to_do_icon.locator("img")).to_have_attribute("src", f"{todo}/auth/icon")
+    expect(notes_icon.locator("img")).to_have_attribute("src", f"{notes}/auth/icon")
+    page.wait_for_function(
+        "[...document.querySelectorAll('#rail img')]"
+        ".every((icon) => icon.complete && icon.naturalWidth > 0)"
+    )
+    to_do = page.frame_locator('iframe[title="To-do"]')
+    expect(to_do.get_by_role("button", name="Sign in")).to_be_visible()
+
+    # To-do: the frame opens a new window, and Grace fills Keycloak's form.
+    with page.context.expect_page() as opened:
+        to_do.get_by_role("button", name="Sign in").click()
+    window = opened.value
+    sign_in_at_keycloak(window, "grace", "grace")
+    closed(window)
+
+    expect(to_do.get_by_role("heading", name="My to-do list")).to_be_visible()
+    expect(to_do.get_by_text("Grace Hopper")).to_be_visible()
+    to_do.get_by_placeholder("What is there to do?").fill("write the compiler")
+    to_do.get_by_role("button", name="Add").click()
+    expect(to_do.locator("li", has_text="write the compiler")).to_be_visible()
+    assert page.url == f"{shell}/"
+
+    # Notes: Keycloak knows Grace already, and the new window just closes.
+    notes_icon.click()
+
+    expect(page).to_have_url(f"{shell}/notes")
+    expect(notes_icon).to_have_attribute("aria-current", "page")
+    expect(page.locator('iframe[title="To-do"]')).to_be_hidden()
+    notes_frame = page.frame_locator('iframe[title="Notes"]')
+    with page.context.expect_page() as opened:
+        notes_frame.get_by_role("button", name="Sign in").click()
+    closed(opened.value)
+    expect(notes_frame.get_by_role("heading", name="My notes")).to_be_visible()
+    notes_frame.get_by_placeholder("Write a note").fill("a bug is a moth")
+    notes_frame.get_by_role("button", name="Add").click()
+    expect(notes_frame.locator("li", has_text="a bug is a moth")).to_be_visible()
+
+    # Back to to-do: the same frame, as Grace left it.
+    to_do_icon.click()
+
+    expect(page).to_have_url(f"{shell}/to-do")
+    expect(to_do.locator("li", has_text="write the compiler")).to_be_visible()
+    expect(page.locator('iframe[title="Notes"]')).to_be_hidden()
+    expect(page.locator("iframe")).to_have_count(2)
+
+    # The back button returns to notes, and a path opens its application.
+    page.go_back()
+
+    expect(page).to_have_url(f"{shell}/notes")
+    expect(notes_frame.locator("li", has_text="a bug is a moth")).to_be_visible()
+    page.goto(f"{shell}/notes")
+    expect(notes_icon).to_have_attribute("aria-current", "page")
+    expect(notes_frame.get_by_role("heading", name="My notes")).to_be_visible()
