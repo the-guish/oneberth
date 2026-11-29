@@ -26,7 +26,7 @@ classifiers = [
 ]
 # A base install brings no third-party code: the identity core, the
 # configuration reader, the SQLite store, the admin scripts and the launcher
-# use the standard library alone. See docs/specs/identity.md.
+# use the standard library alone. See docs/specs/under-review/identity.md.
 dependencies = []
 
 # Each adapter that needs third-party code is an extra.

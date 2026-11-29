@@ -1,10 +1,10 @@
 # @oneberth/ui
 
 oneberth's application shell, as a node package of React components
-([docs/specs/shell.md](../../docs/specs/shell.md)). It holds the session, the
+([docs/specs/under-review/shell.md](../../docs/specs/under-review/shell.md)). It holds the session, the
 sign-in page, the rail of applications, the account pages, the request helper
 and the design tokens. It talks to the `/auth` routes of
-[docs/specs/identity.md](../../docs/specs/identity.md).
+[docs/specs/under-review/identity.md](../../docs/specs/under-review/identity.md).
 
 The package ships its TypeScript source. A host's build compiles it, and no
 install script runs. React and React DOM are its peers, at any React 19.

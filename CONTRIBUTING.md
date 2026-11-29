@@ -14,7 +14,7 @@ are blocked.
 
     python/oneberth/   the oneberth Python library
     ts/                the node packages, with their own tooling
-    docs/specs/        the specs: the desired state, and the authority
+    docs/specs/        the specs: the current goal, and the specs under review
     examples/          two sample applications, alone and composed
     scripts/           the checks that are more than one command
 

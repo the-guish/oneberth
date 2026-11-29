@@ -7,7 +7,7 @@ The code was read at neorc `26a30a0` and Robinauts `e2f276d`.
 
 Robinauts' sign-in was written from neorc's design, and `docs/legal/ip-clearance.md` records it.
 The two copies have the same shape and differ in these points. The last column is what
-[identity.md](../specs/identity.md) keeps.
+[identity.md](../specs/under-review/identity.md) keeps.
 
 | topic | neorc | Robinauts | the specs keep |
 |---|---|---|---|
@@ -102,11 +102,11 @@ That dependency moves to oneberth, and Robinauts' routes gain it.
 | repository | document | what changes |
 |---|---|---|
 | neorc | `docs/specs/roles.md` | the roles become oneberth roles; tokens gain routes and a page |
-| neorc | `docs/working-notes/sso-plan.md` | superseded by [identity.md](../specs/identity.md) |
+| neorc | `docs/working-notes/sso-plan.md` | superseded by [identity.md](../specs/under-review/identity.md) |
 | neorc | `README.md` | the token commands, `--no-auth`, and a stale line that says roles are for later |
 | neorc | `contributing/js-dependencies.md` | the interface is a package too |
 | neorc | `contributing/in-memory-first.md` | oneberth composes the web application |
-| Robinauts | `docs/specs/sign-in.md`, `docs/architecture/device-pairing.md` | superseded by [identity.md](../specs/identity.md) |
+| Robinauts | `docs/specs/sign-in.md`, `docs/architecture/device-pairing.md` | superseded by [identity.md](../specs/under-review/identity.md) |
 | Robinauts | `docs/specs/core.md` | goal 6, "the system in one page", the planned container image |
 | Robinauts | `docs/specs/frontend.md` | the panel, the tabs, the runtime dependencies, the budget |
 | Robinauts | `docs/specs/operations.md`, `docs/deployment.md` | the shapes, the workers, SQLite |

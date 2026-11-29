@@ -1,30 +1,16 @@
 # oneberth specs
 
-These specs describe one pattern for three repositories: oneberth, neorc and Robinauts.
-They cover sign-in, tokens, roles, the web application, the application shell and the
-deployment shapes.
+oneberth is under a heavy refactoring. Breaking changes are accepted.
 
-The pattern holds in four shapes:
+## How to read this folder
 
-- a cloud cluster;
-- a desktop application made of operating system processes;
-- a desktop application with some of its processes in Docker;
-- a desktop window, which is Chrome or Chromium showing the interface without a navigation bar.
+- This folder holds the current goal. A spec here is the authority.
+- [under-review](under-review/README.md) holds the specs written before the refactoring.
+  A spec there is a weak reference.
+- This folder holds no spec yet. The first spec will pick parts of the specs under review.
 
-## Documents
+## What the refactoring is likely to change
 
-| document | what it holds |
-|---|---|
-| [core.md](core.md) | goals, what each repository ships, the dependencies, the shapes in one table |
-| [identity.md](identity.md) | sign-in, users, sessions, tokens, roles and permissions |
-| [composition.md](composition.md) | components, how oneberth builds the web application |
-| [shapes.md](shapes.md) | the cluster, the two desktop shapes, the launcher, the window, untrusted workers |
-| [shell.md](shell.md) | the interface: the rail of applications, the account pages, the node packages |
-| [neorc-in-robinauts.md](neorc-in-robinauts.md) | how Robinauts serves neorc: composed or forwarded, credentials, versions |
-
-## What a spec holds
-
-- A spec describes the desired state: how the three projects work with the pattern in place.
-- A spec says nothing of the code as it is. The gap and the plan are in
-  [working-notes](../working-notes/).
-- The specs of neorc and Robinauts are the authority on each application's own behaviour.
+- The refactoring will likely drop or defer the desktop application.
+- The refactoring will likely drop or defer lifecycle management. The launcher does that
+  work today: it starts and stops the components.

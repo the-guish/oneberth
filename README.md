@@ -106,8 +106,8 @@ tests compare it with `qrcodegen`.
 
 ## Documents
 
-- [docs/specs](docs/specs/README.md): the specs. They describe the desired state, and
-  they are the authority.
+- [docs/specs](docs/specs/README.md): the specs. oneberth is under a heavy refactoring,
+  and the page says how to read them.
 - [docs/working-notes](docs/working-notes): the gap between the code and the specs, and
   the plan that closes it.
 - [examples](examples/README.md): two sample applications with two roles each, alone and

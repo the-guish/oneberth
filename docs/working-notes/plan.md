@@ -5,7 +5,7 @@
 ## Scope
 
 - This version builds the desktop, in both of its shapes
-  ([shapes.md](../specs/shapes.md)).
+  ([shapes.md](../specs/under-review/shapes.md)).
 - The cluster is out of scope for this version only. The specs describe it, and a later
   plan builds it.
 - What both applications do on a server today keeps working: PostgreSQL, sign-in through
@@ -17,12 +17,12 @@
 
 | part | what this version builds | spec |
 |---|---|---|
-| identity | users, sessions, tokens and roles; the memory, PostgreSQL and SQLite stores; sign-in through providers and local sign-in; device pairing; the admin scripts | [identity.md](../specs/identity.md) |
-| composition | the shape of a component, `compose_app`, the front listener and the worker listener | [composition.md](../specs/composition.md) |
-| the shell | the rail, the session, the sign-in page, the account pages | [shell.md](../specs/shell.md) |
-| neorc | the manager as a component; the role table as data; the interface as a package; a SQLite store | [composition.md](../specs/composition.md), [shell.md](../specs/shell.md) |
-| Robinauts | the backend as a component; a permission on each route; neorc composed into the backend; neorc's components in the interface; a SQLite store | [neorc-in-robinauts.md](../specs/neorc-in-robinauts.md), "Composed" |
-| the desktop | the launcher, the window, the processes shape, the Docker shape with workers in containers | [shapes.md](../specs/shapes.md) |
+| identity | users, sessions, tokens and roles; the memory, PostgreSQL and SQLite stores; sign-in through providers and local sign-in; device pairing; the admin scripts | [identity.md](../specs/under-review/identity.md) |
+| composition | the shape of a component, `compose_app`, the front listener and the worker listener | [composition.md](../specs/under-review/composition.md) |
+| the shell | the rail, the session, the sign-in page, the account pages | [shell.md](../specs/under-review/shell.md) |
+| neorc | the manager as a component; the role table as data; the interface as a package; a SQLite store | [composition.md](../specs/under-review/composition.md), [shell.md](../specs/under-review/shell.md) |
+| Robinauts | the backend as a component; a permission on each route; neorc composed into the backend; neorc's components in the interface; a SQLite store | [neorc-in-robinauts.md](../specs/under-review/neorc-in-robinauts.md), "Composed" |
+| the desktop | the launcher, the window, the processes shape, the Docker shape with workers in containers | [shapes.md](../specs/under-review/shapes.md) |
 
 ### Out of this version
 
@@ -107,7 +107,7 @@ Each step leaves both applications working, with their tests passing.
 - A browser allows six connections per origin over HTTP/1.1. A Robinauts tab holds two, and
   neorc's long poll makes three. A hidden application stops its long polls.
 - neorc has a basic form to start a run. Robinauts overrides it with an A2UI description of
-  its own form ([neorc-in-robinauts.md](../specs/neorc-in-robinauts.md), "The form that
+  its own form ([neorc-in-robinauts.md](../specs/under-review/neorc-in-robinauts.md), "The form that
   starts a run").
 - Robinauts describes a form in a file of its own today: labels, and lists of values for the
   repository, the agent and the model. `review_loop.form.toml` in the scratchpad's demo is
@@ -176,7 +176,7 @@ Untrusted workers get a step of their own. It builds:
 
 - A VM for the worker.
 - The egress proxy. The worker's engines hold fake keys, and the proxy puts the real key in
-  the place of each ([shapes.md](../specs/shapes.md), "Trust").
+  the place of each ([shapes.md](../specs/under-review/shapes.md), "Trust").
 - The narrower worker routes. Robinauts' worker routes take the owner from the path today.
   A worker learns an owner's id from each turn it runs, and then lists and reads every
   session of that owner. An untrusted worker gets the tasks it holds, and their sessions.
