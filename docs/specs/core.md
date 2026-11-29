@@ -24,6 +24,7 @@ way to move between applications.
   permissions of each role and the groups that hold each role.
 - The identity provider says which groups a person is in. An operator gives a person a
   role through a group of the identity provider.
+- The roles file can name a default role. Every signed-in person holds the default role.
 
 
 ### The icon rail
