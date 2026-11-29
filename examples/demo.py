@@ -14,7 +14,7 @@ port. It signs people in one of two ways:
   signs in with a ticket and holds every role.
 
 The interface is plain files, with no build. Each backend has its own page
-in its ``ui/``, and ``ui/`` here holds the library the pages share.
+in its ``ui/``, and ``shared-ui/`` holds the library the pages share.
 """
 
 from __future__ import annotations
@@ -116,12 +116,12 @@ def _chooser(asked: dict[str, list[str]]) -> str:
 def interface_of(host: str, apps: Sequence[str], into: Path) -> Path:
     """The interface of the backend ``host``, gathered in ``into``.
 
-    It holds the shared library of ``ui/``, the module of each of ``apps``,
+    It holds the shared library of ``shared-ui/``, the module of each of ``apps``,
     and the host's own page: its ``index.html`` and its ``main.js``, which
     imports those modules. The host's files come last, over an application's.
     """
     shutil.rmtree(into, ignore_errors=True)
-    shutil.copytree(EXAMPLES / "ui", into)
+    shutil.copytree(EXAMPLES / "shared-ui", into)
     for folder in (*apps, host):
         shutil.copytree(EXAMPLES / folder / "ui", into, dirs_exist_ok=True)
     return into
