@@ -28,7 +28,7 @@ from joserfc.errors import JoseError, UnsupportedAlgorithmError
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from oneberth_access._checks import Refusal, cookie_names, safe_return_to
-from oneberth_access._config import Config, load_config
+from oneberth_access._config import Config, icon_type, load_config
 from oneberth_access._cookies import ACCESS_KEY, PENDING_KEY, AccessMiddleware, Seal
 from oneberth_access._principal import Principal
 from oneberth_access._sessions import CookieSessions, Session, Sessions
@@ -344,6 +344,30 @@ class Access:
         @router.get("/signed-in.js", include_in_schema=False)
         async def signed_in_route_script() -> Response:
             return Response(signed_in_script, media_type="text/javascript")
+
+        # What the application says of itself to the shell. The shell's page
+        # asks from its own origin, with no credentials.
+
+        application = self.config.application
+        described = {
+            "title": application.title,
+            "icon": None
+            if application.icon is None
+            else f"{self.config.public_url}/auth/icon",
+        }
+        shell = self.config.shell
+        cors = {} if shell is None else {"Access-Control-Allow-Origin": shell}
+        icon = None if application.icon is None else application.icon.read_bytes()
+
+        @router.get("/application", include_in_schema=False)
+        async def application_route() -> Response:
+            return JSONResponse(described, headers=cors)
+
+        @router.get("/icon", include_in_schema=False)
+        async def icon_route() -> Response:
+            if icon is None or application.icon is None:
+                raise Refusal(404, "NotFound", "the application has no icon")
+            return Response(icon, media_type=icon_type(application.icon))
 
         @router.post("/logout", status_code=204)
         async def logout(request: Request) -> Response:

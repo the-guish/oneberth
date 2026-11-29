@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ipaddress
+import mimetypes
 import os
 import tomllib
 from collections.abc import Mapping
@@ -105,6 +106,34 @@ def claim_at(claims: Mapping[str, Any], path: str) -> Any:
     return value
 
 
+def icon_type(icon: Path) -> str | None:
+    """The content type of an icon file, from its name; ``None`` for a file
+    that is not an image."""
+    found, _ = mimetypes.guess_type(icon.name)
+    return found if found is not None and found.startswith("image/") else None
+
+
+@dataclass(frozen=True, slots=True)
+class Application:
+    """What an application says of itself to the shell: its title and its icon."""
+
+    title: str | None = None
+    icon: Path | None = None
+    """An image file, served at ``/auth/icon``."""
+
+    def __post_init__(self) -> None:
+        if self.title is not None and (
+            not isinstance(self.title, str) or not self.title.strip()
+        ):
+            raise ConfigError("the application's title is a non-empty string")
+        if self.icon is None:
+            return
+        if not isinstance(self.icon, Path) or not self.icon.is_file():
+            raise ConfigError(f"the application's icon {self.icon} is not a file")
+        if icon_type(self.icon) is None:
+            raise ConfigError(f"the application's icon {self.icon} is not an image")
+
+
 @dataclass(frozen=True, slots=True)
 class Config:
     """What an application needs to sign people in and to keep their session."""
@@ -120,10 +149,20 @@ class Config:
     """How long a session is trusted before the identity provider is asked again."""
     roles: Roles = field(default_factory=Roles)
     """The roles of the application, and the groups that hold each."""
+    shell: str | None = None
+    """The origin of the shell that may show the application in a frame."""
+    application: Application = field(default_factory=Application)
 
     def __post_init__(self) -> None:
         _checked_url(self.public_url, "public_url", path=False)
         object.__setattr__(self, "public_url", self.public_url.rstrip("/").lower())
+        if self.shell is not None:
+            if not isinstance(self.shell, str):
+                raise ConfigError("the configuration: shell is an origin")
+            _checked_url(self.shell, "shell", path=False)
+            object.__setattr__(self, "shell", self.shell.rstrip("/").lower())
+        if not isinstance(self.application, Application):
+            raise ConfigError("the configuration's application is not an Application")
         if not isinstance(self.identity_provider, IdentityProvider):
             raise ConfigError("the configuration names no identity provider")
         if len(self.session_secret) < MIN_SECRET:
@@ -141,7 +180,10 @@ _CONFIG_KEYS = {
     "recheck_minutes",
     "identity_provider",
     "roles",
+    "shell",
+    "application",
 }
+_APPLICATION_KEYS = {"title", "icon"}
 _IDENTITY_PROVIDER_KEYS = {
     "issuer",
     "client_id",
@@ -172,6 +214,7 @@ def read_config(
     scopes = entry.get("scopes", DEFAULT_SCOPES)
     if not isinstance(scopes, list | tuple):
         raise ConfigError("the identity provider: scopes is a list")
+    application = _application(table.get("application", {}), base)
     try:
         identity_provider = IdentityProvider(
             issuer=entry.get("issuer", ""),
@@ -187,11 +230,26 @@ def read_config(
             session_hours=float(table.get("session_hours", 8)),
             recheck_minutes=float(table.get("recheck_minutes", 5)),
             roles=roles,
+            shell=table.get("shell"),
+            application=application,
         )
     except ConfigError:
         raise
     except (TypeError, ValueError) as error:  # a value of the wrong type
         raise ConfigError(f"the configuration: {error}") from None
+
+
+def _application(entry: object, base: Path) -> Application:
+    """The ``[application]`` table. The icon is a path relative to ``base``."""
+    if not isinstance(entry, Mapping):
+        raise ConfigError("the configuration: application is a table")
+    _no_unknown("the application", entry, _APPLICATION_KEYS)
+    icon = entry.get("icon")
+    if icon is not None and (not isinstance(icon, str) or not icon):
+        raise ConfigError("the application: icon is the path of a file")
+    return Application(
+        title=entry.get("title"), icon=None if icon is None else base / icon
+    )
 
 
 def load_config(path: str | os.PathLike[str]) -> Config:

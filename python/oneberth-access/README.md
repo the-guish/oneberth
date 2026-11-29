@@ -61,6 +61,7 @@ session_secret_env = "TODO_SESSION_SECRET"
 session_hours = 8        # optional
 recheck_minutes = 5      # optional
 roles = "roles.toml"     # optional, relative to this file
+shell = "http://localhost:8000"            # optional
 
 [identity_provider]
 issuer = "http://localhost:8080/realms/examples"
@@ -68,6 +69,10 @@ client_id = "todo"
 client_secret_env = "TODO_CLIENT_SECRET"
 groups_claim = "groups"                    # optional
 scopes = ["openid", "profile", "email"]    # optional
+
+[application]                              # optional
+title = "To-do"
+icon = "ui/icon.svg"                       # relative to this file
 ```
 
 - A secret is the name of an environment variable. The session secret holds 32 characters
@@ -78,6 +83,36 @@ scopes = ["openid", "profile", "email"]    # optional
   `recheck_minutes`.
 - An unknown key stops the application. Moving from Okta to Keycloak changes the
   `[identity_provider]` table alone.
+- `shell` is the origin of the shell that may show the application in a frame. Every
+  answer has `Content-Security-Policy: frame-ancestors` with that origin, or `'none'`.
+- `GET /auth/application` gives the title and the URL of the icon to the shell's page.
+  `GET /auth/icon` serves the icon.
+
+## The shell
+
+The shell is an icon rail over applications that run apart. Each application shows in a
+frame of its own.
+
+```toml
+# shell.toml
+applications = ["http://localhost:8010", "http://localhost:8020"]
+```
+
+    pip install 'oneberth-access[shell]'
+    python -m oneberth_access.shell shell.toml --host localhost --port 8000
+
+- `applications` lists the origins of the applications, in the order of the rail. The
+  file holds that key alone.
+- The page asks each application for `GET /auth/application`. An application that does
+  not answer shows its host and a plain icon.
+- Each application has a path of the shell, a slug of its title, such as `/to-do`. The
+  back button returns to the application before.
+- The shell imports nothing of the applications and holds no session. Each application
+  signs its own people in, inside its frame.
+- The shell and its applications run on one site, such as `localhost`. The
+  `SameSite=Strict` cookie and the `BroadcastChannel` of the sign-in need it.
+- `create_shell(load_shell_config("shell.toml"))` gives the ASGI application. The extra
+  brings uvicorn for the command alone.
 
 ## The roles file
 

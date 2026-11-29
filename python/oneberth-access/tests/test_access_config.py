@@ -12,6 +12,7 @@ import pytest
 
 from oneberth_access import (
     Access,
+    Application,
     Config,
     ConfigError,
     IdentityProvider,
@@ -158,6 +159,40 @@ def test_refuses_a_roles_file_it_cannot_read(tmp_path: Path) -> None:
         read_config(changed(roles="roles.toml"), base=tmp_path, environ=ENV)
 
 
+def test_reads_the_shell_and_the_application(tmp_path: Path) -> None:
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "icon.svg").write_text("<svg/>")
+    table = changed(
+        shell="http://LOCALHOST:8000/",
+        application={"title": "To-do", "icon": "ui/icon.svg"},
+    )
+
+    config = read_config(table, base=tmp_path, environ=ENV)
+
+    assert config.shell == "http://localhost:8000"
+    assert config.application == Application(
+        title="To-do", icon=tmp_path / "ui" / "icon.svg"
+    )
+
+
+def test_the_shell_and_the_application_are_optional() -> None:
+    config = read_config(TABLE, environ=ENV)
+
+    assert config.shell is None
+    assert config.application == Application(title=None, icon=None)
+
+
+def test_refuses_an_icon_that_is_no_image(tmp_path: Path) -> None:
+    (tmp_path / "icon.txt").write_text("an icon")
+
+    with pytest.raises(ConfigError, match=r"icon\.txt is not an image"):
+        read_config(
+            changed(application={"icon": "icon.txt"}), base=tmp_path, environ=ENV
+        )
+    with pytest.raises(ConfigError, match="is not a file"):
+        read_config(changed(application={"icon": "."}), base=tmp_path, environ=ENV)
+
+
 def test_refuses_a_file_it_cannot_read(tmp_path: Path) -> None:
     (tmp_path / "broken.toml").write_text("public_url = ")
 
@@ -192,8 +227,15 @@ def test_the_groups_are_found_at_one_path() -> None:
     ("table", "why"),
     [
         (changed(colour="red"), "unknown keys colour"),
-        (changed(shell="http://localhost:8000"), "unknown keys shell"),
-        (changed(application={"title": "To-do"}), "unknown keys application"),
+        (changed(application={"colour": "red"}), "application: unknown keys colour"),
+        (changed(application="To-do"), "application is a table"),
+        (changed(application={"title": ""}), "title is a non-empty string"),
+        (changed(application={"title": 7}), "title is a non-empty string"),
+        (changed(application={"icon": ""}), "icon is the path of a file"),
+        (changed(application={"icon": "missing.svg"}), r"icon missing\.svg is not"),
+        (changed(shell="http://shell.example.com"), "shell"),
+        (changed(shell="https://shell.example.com/rail"), "shell"),
+        (changed(shell=["https://shell.example.com"]), "shell is an origin"),
         (changed(providers={}), "unknown keys providers"),
         (idp_changed(audience="api://orders"), "identity provider: unknown keys"),
         (changed(identity_provider=None), r"no \[identity_provider\] table"),

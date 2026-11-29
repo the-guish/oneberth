@@ -26,6 +26,7 @@ session_secret_env = "TODO_SESSION_SECRET"
 session_hours = 8
 recheck_minutes = 5
 roles = "roles.toml"
+shell = "https://apps.example.com"
 
 [identity_provider]
 issuer = "https://id.example.com/realms/main"
@@ -33,6 +34,10 @@ client_id = "todo"
 client_secret_env = "TODO_CLIENT_SECRET"
 groups_claim = "groups"
 scopes = ["openid", "profile", "email"]
+
+[application]
+title = "To-do"
+icon = "ui/icon.svg"
 ```
 
 - A secret comes from an environment variable. The file names the variable.
@@ -42,6 +47,10 @@ scopes = ["openid", "profile", "email"]
   roles file holds.
 - `session_hours`, `recheck_minutes`, `groups_claim` and `scopes` are optional. The
   example shows their defaults. `roles` is optional too.
+- `shell` names the origin of the shell that may show the application in a frame. The
+  key is optional.
+- `[application]` holds the title and the icon that the shell shows. The icon is an
+  image file, relative to this file, and both keys are optional.
 - The `[identity_provider]` table is the whole difference between Okta and Keycloak. An
   operator moves from one to the other by changing that table.
 - An address is `https`. Plain `http` serves a loopback host alone.
@@ -49,7 +58,7 @@ scopes = ["openid", "profile", "email"]
 
 ## The routes
 
-`Access.install(app)` adds seven routes to the application.
+`Access.install(app)` adds nine routes to the application.
 
 | Route | What it does |
 | --- | --- |
@@ -60,6 +69,11 @@ scopes = ["openid", "profile", "email"]
 | `GET /auth/oneberth.js` | Serves the page helper. |
 | `GET /auth/signed-in` | Ends a sign-in in a new window. The page tells the frame and closes its window. |
 | `GET /auth/signed-in.js` | Serves the script of `/auth/signed-in`. |
+| `GET /auth/application` | Says the title of the application and the URL of its icon, for the shell. |
+| `GET /auth/icon` | Serves the icon of the application. |
+
+Every answer has `Content-Security-Policy: frame-ancestors`, with the shell's origin
+or `'none'`. [The shell's page](shell.md#framing-and-the-two-policies) says why.
 
 A handler asks for the person with the dependency `signed_in`. A request without a
 session gets a 401. A handler names the permission it needs with
@@ -141,3 +155,5 @@ the shell's frame. An identity provider refuses to show its page in a frame.
 - One test file runs the package against a real Keycloak, in Docker.
 - A browser journey of the examples runs the to-do page in Chromium. Grace signs in at
   the real Keycloak, adds an item and signs out.
+- A second journey runs the shell. Grace signs in to each application in its frame, from
+  a new window.

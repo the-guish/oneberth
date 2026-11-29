@@ -12,7 +12,7 @@ oneberth-access = { workspace = true }
 dev = [
     # The adapters' extras, for their tests. The core's tests import none of it.
     "oneberth[postgres,providers,web]",
-    "oneberth-access",
+    "oneberth-access[shell]",
     "mypy>=2",
     # The browser journey. The browser itself is installed apart; without it,
     # that test skips.

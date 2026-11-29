@@ -67,13 +67,16 @@ class Seal:
 
 
 class AccessMiddleware:
-    """Plain ASGI: the checks on every request before routing, and the cookies
-    a handler asked for on the answer."""
+    """Plain ASGI: the checks on every request before routing. On the answer,
+    the cookies a handler asked for and who may frame it."""
 
     def __init__(self, app: ASGIApp, *, access: Access) -> None:
         self.app = app
         self.access = access
         self.session, self.login, self.secure = cookie_names(access.config.public_url)
+        shell = access.config.shell
+        self.framing = "frame-ancestors " + (shell or "'none'")
+        """Who may show the application in a frame: the shell alone, or nobody."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -87,23 +90,26 @@ class AccessMiddleware:
             cookie=self.session in HTTPConnection(scope).cookies,
             public_url=self.access.config.public_url,
         )
-        if refusal is not None:
-            await refusal.response()(scope, receive, send)
-            return
         pending: Pending = {}
-        scope[ACCESS_KEY] = self.access
-        scope[PENDING_KEY] = pending
 
-        async def send_with_cookies(message: Message) -> None:
-            if message["type"] == "http.response.start" and pending:
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
                 answer = MutableHeaders(scope=message)
+                # A header of its own: the application's own policy applies
+                # beside it.
+                answer.append("content-security-policy", self.framing)
                 for name, (value, seconds, same_site) in pending.items():
                     answer.append(
                         "set-cookie", self._cookie(name, value, seconds, same_site)
                     )
             await send(message)
 
-        await self.app(scope, receive, send_with_cookies)
+        if refusal is not None:
+            await refusal.response()(scope, receive, send_with_headers)
+            return
+        scope[ACCESS_KEY] = self.access
+        scope[PENDING_KEY] = pending
+        await self.app(scope, receive, send_with_headers)
 
     def _cookie(self, name: str, value: str, seconds: int, same_site: str) -> str:
         parts = [f"{name}={value}", "Path=/", "HttpOnly", f"SameSite={same_site}"]
