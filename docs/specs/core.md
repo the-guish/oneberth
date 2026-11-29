@@ -41,4 +41,4 @@ way to move between applications.
 
 This features are planned for the future but they are not required or supported in code at this moment.
 
-- A personal token that a person makes for a script. Oneberth will provide the utilities, each app will keep them in their databases.
+- A personal token that a person makes for a script. Oneberth will provide the utilities, including expiring and revoking, each app will keep them in their databases.
