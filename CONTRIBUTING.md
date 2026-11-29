@@ -15,6 +15,7 @@ are blocked.
     python/oneberth/   the oneberth Python library
     ts/                the node packages, with their own tooling
     docs/specs/        the specs: the desired state, and the authority
+    examples/          two sample applications, alone and composed
     scripts/           the checks that are more than one command
 
 The Python packages form a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/).

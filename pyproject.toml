@@ -27,8 +27,8 @@ line-length = 88
 # The packages need 3.11; this root has no [project] for ruff to read it from.
 target-version = "py311"
 # Every package keeps its importable code in python/<name>/src, so isort can
-# tell first-party imports from third-party ones.
-src = ["python/*/src"]
+# tell first-party imports from third-party ones. The examples run from examples/.
+src = ["python/*/src", "examples"]
 # The specs' snippets are illustrations, and ts/ has its own tooling.
 extend-exclude = ["docs", "ts"]
 
@@ -42,10 +42,15 @@ files = [
     "conftest.py",
     "python/*/src",
     "python/*/tests",
+    "examples",
 ]
+# The examples import each other from examples/, where their commands run.
+mypy_path = "examples"
 
 [tool.pytest.ini_options]
-testpaths = ["python/oneberth/tests"]
+testpaths = ["python/oneberth/tests", "examples/tests"]
+# The examples import each other from examples/, where their commands run.
+pythonpath = ["examples"]
 addopts = [
     "--strict-config",
     "--strict-markers",

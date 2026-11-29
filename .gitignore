@@ -25,3 +25,5 @@ dist/
 
 .auto-review/
 tmp/
+# The examples keep their SQLite files and gathered interface here
+examples/*/data/

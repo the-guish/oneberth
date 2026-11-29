@@ -1,0 +1,84 @@
+/* Copyright 2026 The oneberth Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+body {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem;
+  font: 16px/1.5 system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+header .who {
+  flex: 1;
+}
+
+nav button[aria-current="page"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+form {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+form input,
+form textarea {
+  flex: 1;
+}
+
+ul.rows {
+  padding: 0;
+  list-style: none;
+}
+
+ul.rows li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.25rem 0;
+}
+
+ul.rows li .text {
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+ul.rows li.done .text {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.manager {
+  margin-top: 2rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.empty,
+.roles {
+  opacity: 0.7;
+}
+
+.failure {
+  color: #b3261e;
+}
