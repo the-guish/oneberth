@@ -1,0 +1,94 @@
+# Sign-in and session: how
+
+[The core spec](../specs/core.md) says an application signs people in through oneberth.
+This page says how the package `oneberth-access` does it. The outside documents it
+follows are in [the references](references.md).
+
+## The application signs people in
+
+- The application is a confidential client of the identity provider. The backend holds
+  the client secret, and the tokens stay in the backend.
+- The sign-in is the authorization code flow, with PKCE, a state and a nonce.
+- The backend checks the ID token: its signature, issuer, audience, expiry and nonce. An
+  ID token signed with a symmetric algorithm is refused.
+- The discovery document names the issuer. A sign-in stops when that issuer differs from
+  the configured one.
+- A sign-in returns the browser to a path of the application. Any other address becomes
+  `/`.
+
+## The configuration
+
+An application has one TOML file for sign-in and session.
+
+```toml
+public_url = "https://todo.example.com"
+session_secret_env = "TODO_SESSION_SECRET"
+session_hours = 8
+recheck_minutes = 5
+
+[identity_provider]
+issuer = "https://id.example.com/realms/main"
+client_id = "todo"
+client_secret_env = "TODO_CLIENT_SECRET"
+groups_claim = "groups"
+scopes = ["openid", "profile", "email"]
+```
+
+- A secret comes from an environment variable. The file names the variable.
+- `groups_claim` names the claim of the ID token that lists the groups of a person. A
+  dotted path reaches a claim inside another.
+- `session_hours`, `recheck_minutes`, `groups_claim` and `scopes` are optional. The
+  example shows their defaults.
+- The `[identity_provider]` table is the whole difference between Okta and Keycloak. An
+  operator moves from one to the other by changing that table.
+- An address is `https`. Plain `http` serves a loopback host alone.
+- An unknown key is an error. The application stops at its start.
+
+## The routes
+
+`Access.install(app)` adds four routes to the application.
+
+| Route | What it does |
+| --- | --- |
+| `GET /auth/session` | Says who is signed in, or nobody. |
+| `GET /auth/login` | Sends the browser to the identity provider. `return_to` names the path to come back to. |
+| `GET /auth/callback` | Receives the browser back, checks the answer and starts the session. |
+| `POST /auth/logout` | Ends the session. |
+
+A handler asks for the person with the dependency `signed_in`. A request without a
+session gets a 401.
+
+## The session
+
+- The session lives in an encrypted cookie. The server keeps nothing.
+- The cookie holds the name, subject and email of the person, the groups, the refresh
+  token, the time of the last check and the end of the session.
+- Fernet seals the cookie, under a key derived from the session secret. The browser
+  holds the session and reads none of it.
+- The cookie is `HttpOnly` and `SameSite=Strict`. Over `https` the cookie is also
+  `Secure`, and its name starts with `__Host-`.
+- A session lasts `session_hours` at most. A new sign-in starts another session.
+- The application asks the identity provider again every `recheck_minutes`, with the
+  refresh token. A refusal ends the session, and a new ID token brings the groups of now.
+- An identity provider out of reach changes nothing for a moment. The session serves as
+  it is, and the application asks again shortly.
+- A sign-out clears the cookie. The application also revokes the refresh token at the
+  identity provider, so a copy of the cookie ends at its next check.
+- A write that carries the session cookie names its origin. The application refuses a
+  write from any origin but its own.
+
+## The seam for sessions
+
+- Every read and write of a session goes through three operations: load, save and end.
+  `CookieSessions` implements the three on the cookie.
+- A session kept on the server would be a second implementation of the same three. The
+  rest of the package stays as it is.
+- The three operations are asynchronous. A database fits behind them.
+- The check with the identity provider sits above the seam. Both implementations share
+  the check.
+
+## Tests
+
+- `oneberth_access.testing` holds a stand-in identity provider. An application's tests
+  sign people in against the stand-in, in memory.
+- One test file runs the package against a real Keycloak, in Docker.
